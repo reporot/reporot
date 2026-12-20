@@ -1,0 +1,47 @@
+{
+  "name": "reporot",
+  "version": "1.0.0",
+  "description": "Stop AI Harness Rot & Stale Repo Contracts. Zero-token local CLI for AI coding quota waste forensics & rotting AGENTS.md / CLAUDE.md / .cursor/rules audits.",
+  "license": "MIT",
+  "author": "Peter <371515570+peter9990909-dev@users.noreply.github.com>",
+  "homepage": "https://reporot.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reporot/reporot.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "bin": {
+    "reporot": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'tests/**/*.test.ts'",
+    "benchmark": "node benchmark/runner.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2"
+  }
+}
