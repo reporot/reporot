@@ -9,9 +9,11 @@ import {
   auditRepoDocs,
   canonicalizePath,
   isPathEqualOrInside,
+  measureResidentHarnessContext,
   parseMarkdownDocument,
   pathComparisonKey,
   renderForensicsSvgCard,
+  resolveGitCommonDirFs,
   runInitCi,
   runSafeFixes,
   type Finding,
@@ -307,6 +309,67 @@ test('runSafeFixes (--dry-run vs --apply on .cursor/rules/legacy.md -> .mdc with
     const postCiAudit = await auditRepoDocs({ repoPath: repoDir, respectBaseline: true });
     assert.equal(postCiAudit.findings.length, 0);
     assert.equal(postCiAudit.baselineSuppressedCount, ciRes.frozenFindingsCount);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Red-Team Regressions: intermediate directory symlink escape blocked in Engine 1, D-11 negation, D-01 bun test & --prefix=', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'reporot-rt-l1-')));
+  try {
+    // 1. Intermediate directory symlink (.github -> outside) MUST NOT be read by measureResidentHarnessContext!
+    const outsideDir = path.join(root, 'outside-secret');
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(outsideDir, 'copilot-instructions.md'),
+      'A'.repeat(20_000),
+      'utf8'
+    );
+
+    const repoDir = path.join(root, 'repo');
+    fs.mkdirSync(path.join(repoDir, 'packages', 'web'), { recursive: true });
+    makeMinimalGitDir(repoDir);
+    fs.symlinkSync(outsideDir, path.join(repoDir, '.github'));
+
+    const resident = measureResidentHarnessContext(repoDir);
+    assert.equal(
+      resident.alwaysResidentTokens,
+      0,
+      'Engine 1 must block intermediate directory symlinks (.github -> outside)!'
+    );
+
+    // 2. D-11 negation ("Never use npm; always use pnpm.") & D-01 bun test / pnpm deploy / yarn node / --prefix=
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify({ name: 'root', workspaces: ['packages/*'], scripts: { build: 'tsc' } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'packages', 'web', 'package.json'),
+      JSON.stringify({ name: 'web', scripts: { 'dev:ui': 'vite' } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'CLAUDE.md'),
+      '# Claude\nAlways use pnpm. Never use npm.\n```bash\nbun test\npnpm deploy\nyarn node -v\npnpm --prefix=packages/web run dev:ui\n```\n',
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'AGENTS.md'),
+      '# Agents\nNever use npm; always use pnpm.\n',
+      'utf8'
+    );
+
+    const audit = await auditRepoDocs({ repoPath: repoDir });
+    assert.equal(
+      audit.findings.length,
+      0,
+      `Expected 0 false positives, got: ${JSON.stringify(audit.findings)}`
+    );
+
+    // 3. POSIX /mnt/c/... style mounted path still walks real fs via resolveGitCommonDirFs
+    assert.equal(resolveGitCommonDirFs('C:\\nonexistent\\win\\path'), null);
+    assert.ok(resolveGitCommonDirFs(repoDir)?.endsWith('/.git'));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

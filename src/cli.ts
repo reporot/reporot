@@ -50,7 +50,12 @@ function parseSinceDays(raw?: string): number {
   return Math.max(1, n);
 }
 
-export function parseCliArgs(argv: string[]): ParsedCliArgs {
+export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
+  // Normalize --flag=value into ['--flag', 'value']
+  const argv = rawArgv.flatMap((a) => {
+    const eq = a.indexOf('=');
+    return a.startsWith('--') && eq > 2 ? [a.slice(0, eq), a.slice(eq + 1)] : [a];
+  });
   const knownSubs = new Set([
     'scan',
     'docs',

@@ -38,6 +38,7 @@ export function renderForensicsSvgCard(options: RenderCardOptions): string {
   const wastePct = s ? s.wastePercent.toFixed(1) : '0.0';
   const wasteUsd = s ? s.preventableWasteApiEqUsd.toFixed(2) : '0.00';
   const totalUsd = s ? s.totalComputeApiEqUsd.toFixed(2) : '0.00';
+  const sinceDaysLabel = s ? s.sinceDays : 30;
   const sessionsCount = s ? s.matchedSessionsCount : 0;
   const docsCount = options.docsFindings.length;
   const causalCount = options.causalJoin ? options.causalJoin.entries.length : 0;
@@ -80,7 +81,7 @@ export function renderForensicsSvgCard(options: RenderCardOptions): string {
   <text x="42" y="110" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">PREVENTABLE AI COMPUTE WASTE</text>
   <text x="42" y="152" fill="${escapeXml(accentColor)}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="700">${escapeXml(wastePct)}%</text>
   <text x="175" y="150" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">$${escapeXml(wasteUsd)} / $${escapeXml(totalUsd)} API-eq</text>
-  <text x="42" y="180" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Sessions analyzed (30d): ${escapeXml(sessionsCount)}${s && s.codexNativePrimaryUsedPercent > 0 ? ` · Codex quota: ${escapeXml(s.codexNativePrimaryUsedPercent)}%` : ''}</text>
+  <text x="42" y="180" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Sessions analyzed (${escapeXml(sinceDaysLabel)}d): ${escapeXml(sessionsCount)}${s && s.codexNativePrimaryUsedPercent > 0 ? ` · Codex quota: ${escapeXml(s.codexNativePrimaryUsedPercent)}%` : ''}</text>
 
   <rect x="392" y="84" width="344" height="112" rx="10" fill="#161f30" stroke="#263248"/>
   <text x="410" y="110" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">HARNESS &amp; DOC ROT + CAUSAL BURN</text>

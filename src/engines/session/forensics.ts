@@ -227,6 +227,40 @@ export interface ScanSessionsOptions {
   enableToolSearchEnv?: boolean;
 }
 
+function readRepoFileContainedNoSymlink(
+  repoRoot: string,
+  relPosixPath: string,
+  maxBytes = 1_048_576
+): string | null {
+  let realRoot: string;
+  try {
+    realRoot = fs.realpathSync.native(repoRoot);
+  } catch {
+    return null;
+  }
+  const rootPrefix = realRoot.endsWith(path.sep) ? realRoot : realRoot + path.sep;
+  const parts = relPosixPath.split('/').filter(Boolean);
+  let cur = realRoot;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]);
+    try {
+      const lst = fs.lstatSync(cur);
+      if (lst.isSymbolicLink()) return null;
+      if (i === parts.length - 1 && (!lst.isFile() || lst.size > maxBytes)) return null;
+      if (i < parts.length - 1 && !lst.isDirectory()) return null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const realTarget = fs.realpathSync.native(cur);
+    if (realTarget !== realRoot && !realTarget.startsWith(rootPrefix)) return null;
+    return fs.readFileSync(realTarget, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Safely parse `.mcp.json` whitelisting ONLY `mcpServers` keys and command/package identifiers.
  * Physically ignores `env`, `headers`, tokens, or credentials (v3.1 Blueprint 2.1 Defense #4).
@@ -234,17 +268,11 @@ export interface ScanSessionsOptions {
 export function inspectRepoMcpServersSafe(
   repoRoot: string
 ): Array<{ serverKey: string; estimatedSchemaTokens: number }> {
-  const mcpPath = path.join(repoRoot, '.mcp.json');
-  let stat: fs.Stats;
-  try {
-    stat = fs.lstatSync(mcpPath);
-  } catch {
-    return [];
-  }
-  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 512_000) return [];
+  const rawContent = readRepoFileContainedNoSymlink(repoRoot, '.mcp.json', 512_000);
+  if (!rawContent) return [];
 
   try {
-    const raw = JSON.parse(fs.readFileSync(mcpPath, 'utf8')) as Record<string, unknown>;
+    const raw = JSON.parse(rawContent) as Record<string, unknown>;
     const serversObj = raw.mcpServers;
     if (!serversObj || typeof serversObj !== 'object') return [];
 
@@ -287,16 +315,8 @@ export function measureResidentHarnessContext(repoRoot: string): S04ResidentBrea
   let alwaysResidentTokens = 0;
   let skillsMetadataOnlyTokens = 0;
 
-  const readSafeNoSymlink = (rel: string): string | null => {
-    const full = path.join(repoRoot, rel);
-    try {
-      const st = fs.lstatSync(full);
-      if (st.isSymbolicLink() || !st.isFile() || st.size > 1_048_576) return null;
-      return fs.readFileSync(full, 'utf8');
-    } catch {
-      return null;
-    }
-  };
+  const readSafeNoSymlink = (rel: string): string | null =>
+    readRepoFileContainedNoSymlink(repoRoot, rel, 1_048_576);
 
   for (const rootDoc of ['CLAUDE.md', 'AGENTS.md', '.github/copilot-instructions.md']) {
     const content = readSafeNoSymlink(rootDoc);
@@ -307,11 +327,16 @@ export function measureResidentHarnessContext(repoRoot: string): S04ResidentBrea
     }
   }
 
-  // .cursor/rules/*.mdc
-  const cursorRulesDir = path.join(repoRoot, '.cursor', 'rules');
+  // .cursor/rules/*.mdc (verify .cursor and .cursor/rules are real directories, never symlinks)
   try {
-    const cst = fs.lstatSync(cursorRulesDir);
-    if (!cst.isSymbolicLink() && cst.isDirectory()) {
+    const realRoot = fs.realpathSync.native(repoRoot);
+    const dotCursor = path.join(realRoot, '.cursor');
+    const cursorRulesDir = path.join(dotCursor, 'rules');
+    if (
+      !fs.lstatSync(dotCursor).isSymbolicLink() &&
+      !fs.lstatSync(cursorRulesDir).isSymbolicLink() &&
+      fs.lstatSync(cursorRulesDir).isDirectory()
+    ) {
       for (const entry of fs.readdirSync(cursorRulesDir, { withFileTypes: true })) {
         if (entry.isSymbolicLink() || !entry.isFile() || !entry.name.endsWith('.mdc')) continue;
         const rel = `.cursor/rules/${entry.name}`;
@@ -335,11 +360,16 @@ export function measureResidentHarnessContext(repoRoot: string): S04ResidentBrea
     // no .cursor/rules
   }
 
-  // .claude/skills/*/SKILL.md (only YAML frontmatter name/description loaded into resident prompt!)
-  const skillsDir = path.join(repoRoot, '.claude', 'skills');
+  // .claude/skills/*/SKILL.md (verify .claude and .claude/skills are real directories, never symlinks)
   try {
-    const sst = fs.lstatSync(skillsDir);
-    if (!sst.isSymbolicLink() && sst.isDirectory()) {
+    const realRoot = fs.realpathSync.native(repoRoot);
+    const dotClaude = path.join(realRoot, '.claude');
+    const skillsDir = path.join(dotClaude, 'skills');
+    if (
+      !fs.lstatSync(dotClaude).isSymbolicLink() &&
+      !fs.lstatSync(skillsDir).isSymbolicLink() &&
+      fs.lstatSync(skillsDir).isDirectory()
+    ) {
       for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
         if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
         const rel = `.claude/skills/${entry.name}/SKILL.md`;
@@ -545,6 +575,10 @@ export function analyzeMatchedSessions(params: {
     (acc, s) => acc + s.estimatedSchemaTokens,
     0
   );
+
+  // Track cross-session Codex window state so multiple 1-turn sessions don't re-add cumulative used_percent
+  let globalLastCodexPct: number | null = null;
+  let globalLastCodexResetsAt: number | undefined;
 
   // Second pass: per-session chronological turn & waste analysis
   for (const session of sessions) {
@@ -866,7 +900,22 @@ export function analyzeMatchedSessions(params: {
       prevCodexPct > 0 &&
       session.events.filter((e) => e.codexRateLimitPrimaryPct !== undefined).length === 1
     ) {
-      codexNativePrimaryUsedPercent += prevCodexPct;
+      const onlyEv = session.events.find((e) => e.codexRateLimitPrimaryPct !== undefined)!;
+      if (
+        globalLastCodexPct === null ||
+        (onlyEv.codexRateLimitResetsAt !== undefined &&
+          globalLastCodexResetsAt !== undefined &&
+          onlyEv.codexRateLimitResetsAt !== globalLastCodexResetsAt) ||
+        prevCodexPct < globalLastCodexPct
+      ) {
+        codexNativePrimaryUsedPercent += prevCodexPct;
+      } else {
+        codexNativePrimaryUsedPercent += Math.max(0, prevCodexPct - globalLastCodexPct);
+      }
+    }
+    if (session.agent === 'codex' && prevCodexPct !== null) {
+      globalLastCodexPct = prevCodexPct;
+      globalLastCodexResetsAt = prevCodexResetsAt ?? globalLastCodexResetsAt;
     }
 
     // --- Rule S-03: Dead MCP Schema Tax (capped at first-turn net input, 15% discount if ENABLE_TOOL_SEARCH) ---

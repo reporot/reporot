@@ -49,7 +49,13 @@ export async function buildTombstoneIndex(inventory: RepoInventory): Promise<Tom
         const m = /^gitdir:\s*(.+)$/m.exec(txt);
         if (m) gitDir = path.resolve(repoRoot, m[1].trim());
       }
-      if (fs.existsSync(path.join(gitDir, 'shallow'))) {
+      let commonDir = gitDir;
+      const commonDirFile = path.join(gitDir, 'commondir');
+      if (fs.existsSync(commonDirFile)) {
+        const rel = fs.readFileSync(commonDirFile, 'utf8').trim();
+        if (rel) commonDir = path.resolve(gitDir, rel);
+      }
+      if (fs.existsSync(path.join(gitDir, 'shallow')) || fs.existsSync(path.join(commonDir, 'shallow'))) {
         isShallow = true;
       }
     }

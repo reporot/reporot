@@ -77,6 +77,10 @@ const BUILTIN_PM_SUBCOMMANDS = new Set([
   'prefix',
   'root',
   'bin',
+  'deploy',
+  'node',
+  'fetch',
+  'patch-commit',
 ]);
 
 const SHELL_FENCE_LANGS = new Set([
@@ -174,6 +178,7 @@ function getAllowedScriptsForDoc(
     const baseDir = docDir === '.' ? '' : docDir;
     const joined = toPosixRelPath(path.posix.join(baseDir, activeCdSubdir));
     startDirs.push(joined);
+    startDirs.push(toPosixRelPath(activeCdSubdir));
   }
 
   // Patch 4: Walk ancestors from doc directory up to repo root
@@ -247,7 +252,7 @@ function extractCommandSlotScripts(
       continue;
     }
 
-    // Parse flags before subcommand (e.g. --prefix packages/app, -C packages/app, --filter web)
+    // Parse flags before subcommand (e.g. --prefix packages/app, --prefix=packages/app, --filter=web)
     let idx = 1;
     let prefixOverride: string | undefined;
     while (idx < tokens.length && tokens[idx].startsWith('-')) {
@@ -258,13 +263,18 @@ function extractCommandSlotScripts(
       ) {
         prefixOverride = tokens[idx + 1];
         idx += 2;
+      } else if (/^(?:--prefix|--cwd|-C)=(.+)$/.test(flag)) {
+        prefixOverride = flag.slice(flag.indexOf('=') + 1);
+        idx++;
       } else if (
         (flag === '--filter' || flag === '-F' || flag === '--workspace' || flag === '-w') &&
         idx + 1 < tokens.length
       ) {
-        // Workspace filter -> script could belong to any workspace package
         prefixOverride = '__ALL_WORKSPACES__';
         idx += 2;
+      } else if (/^(?:--filter|-F|--workspace|-w)=(.+)$/.test(flag)) {
+        prefixOverride = '__ALL_WORKSPACES__';
+        idx++;
       } else {
         idx++;
       }
@@ -284,6 +294,8 @@ function extractCommandSlotScripts(
         invocations.push({ pm, script, cdDir: prefixOverride ?? cdDir });
       }
     } else if (sub === 'test' || sub === 'start') {
+      // Note: `bun test` is Bun's built-in test runner even when scripts.test is absent!
+      if (pm === 'bun' && sub === 'test') continue;
       invocations.push({ pm, script: sub, cdDir: prefixOverride ?? cdDir });
     } else if (
       (pm === 'pnpm' || pm === 'yarn') &&
@@ -455,7 +467,9 @@ export function auditSingleDocument(params: {
 
   // --- Rule D-09: Oversized Resident Harness Bloat without Code-Truth Guardrail ---
   const byteSize = Buffer.byteLength(doc.rawText, 'utf8');
-  if (primaryHarness && (byteSize > 18_000 || doc.rawLines.length > 450)) {
+  const bloatByteLimit = params.strictMode ? 10_000 : 18_000;
+  const bloatLineLimit = params.strictMode ? 250 : 450;
+  if (primaryHarness && (byteSize > bloatByteLimit || doc.rawLines.length > bloatLineLimit)) {
     const hasCodeTruthGuardrail =
       /\b(?:code is (?:the )?(?:single )?source of truth|source code takes precedence|verify against actual code)\b/i.test(
         doc.rawText
@@ -744,29 +758,34 @@ function extractAgentDirectiveProfile(doc: ParsedMarkdownDoc): ExtractedAgentMan
     if (ln.skippedLongLine || ln.inHtmlComment || ln.inYamlFrontmatter) continue;
     const text = ln.raw;
 
-    if (!profile.mandatedPm) {
-      const mandateMatch =
-        /\b(?:always\s+use|must\s+use|only\s+use|package\s+manager\s*:\s*|strictly\s+use|use)\s+`?(pnpm|yarn|bun|npm)`?(?:\s|$|[.,;(!])/i.exec(
-          text
-        );
-      if (mandateMatch) {
-        // Guard against "use npm publish" or generic prose unless explicit package manager mandate or paired with never/install/test
-        const pm = mandateMatch[1].toLowerCase();
-        const isStrongMandate =
-          /\b(?:always\s+use|must\s+use|only\s+use|strictly\s+use|package\s+manager|never\s+(?:use\s+)?(?:npm|pnpm|yarn|bun))\b/i.test(
-            text
-          );
-        if (isStrongMandate) {
-          profile.mandatedPm = { pm, line: ln.lineNumber };
-        }
-      }
-    }
-
-    const neverRe = /\bnever\s+(?:use\s+)?`?(pnpm|yarn|bun|npm)`?(?:\s+(?:or|\/)\s+`?(pnpm|yarn|bun|npm)`?)?/gi;
+    const neverRe = /\b(?:never|do\s+not|don't|must\s+not|avoid)\s+(?:use\s+|using\s+|run\s+)?`?(pnpm|yarn|bun|npm)`?(?:\s+(?:or|\/|,)\s+`?(pnpm|yarn|bun|npm)`?)*/gi;
     let nm: RegExpExecArray | null;
     while ((nm = neverRe.exec(text)) !== null) {
       if (nm[1]) profile.forbiddenPms.add(nm[1].toLowerCase());
       if (nm[2]) profile.forbiddenPms.add(nm[2].toLowerCase());
+    }
+
+    if (!profile.mandatedPm) {
+      // Strip negated clauses FIRST so "Never use npm; always use pnpm." never captures "npm" as a positive mandate!
+      const withoutNegations = text.replace(
+        /\b(?:never|do\s+not|don't|must\s+not|avoid)\s+(?:use\s+|using\s+|run\s+)?`?(?:pnpm|yarn|bun|npm)`?(?:\s+(?:or|\/|,)\s+`?(?:pnpm|yarn|bun|npm)`?)*/gi,
+        ' '
+      );
+      const directStrongMatch =
+        /\b(?:always\s+use|must\s+use|only\s+use|strictly\s+use|package\s+manager\s*:\s*)\s*`?(pnpm|yarn|bun|npm)`?(?:\s|$|[.,;(!])/i.exec(
+          withoutNegations
+        );
+      if (directStrongMatch) {
+        profile.mandatedPm = { pm: directStrongMatch[1].toLowerCase(), line: ln.lineNumber };
+      } else if (profile.forbiddenPms.size > 0) {
+        // E.g. "Use pnpm (never npm or yarn)" -> after stripping "(never npm or yarn)", "Use pnpm" is unambiguous!
+        const pairedUseMatch = /\buse\s+`?(pnpm|yarn|bun|npm)`?(?:\s|$|[.,;(!])/i.exec(
+          withoutNegations
+        );
+        if (pairedUseMatch && !profile.forbiddenPms.has(pairedUseMatch[1].toLowerCase())) {
+          profile.mandatedPm = { pm: pairedUseMatch[1].toLowerCase(), line: ln.lineNumber };
+        }
+      }
     }
 
     if (!profile.mandatedTestRunner) {
@@ -843,7 +862,6 @@ export function detectCrossAgentHarnessConflicts(docs: ParsedMarkdownDoc[]): Raw
 
   const profiles = rootScopeDocs.map(extractAgentDirectiveProfile);
   const findings: RawFinding[] = [];
-  const anchor = profiles[0];
 
   // 1. Package manager contradiction
   const withPm = profiles.filter((p) => p.mandatedPm !== undefined);
@@ -879,20 +897,22 @@ export function detectCrossAgentHarnessConflicts(docs: ParsedMarkdownDoc[]): Raw
     for (const other of profiles) {
       if (other.file === mandated.file) continue;
       if (other.forbiddenPms.has(mandated.mandatedPm!.pm)) {
-        const firstDoc = rootScopeDocs.find((d) => d.relPath === anchor.file)!;
-        findings.push({
-          ruleId: 'D-11',
-          severity: 'high',
-          file: mandated.file,
-          line: mandated.mandatedPm!.line,
-          headingSlug: firstDoc.lines[0]?.headingSlug ?? 'root',
-          entity: `pm-forbidden:${mandated.mandatedPm!.pm}`,
-          title: 'Cross-Agent Package Manager Contradiction',
-          message: `'${mandated.file}' mandates '${mandated.mandatedPm!.pm}', while '${other.file}' explicitly forbids '${mandated.mandatedPm!.pm}'.`,
-          suggestion: `Unify package manager instructions across '${mandated.file}' and '${other.file}'.`,
-          fixable: false,
-          defaultOn: true,
-        });
+        const mandatedDoc = rootScopeDocs.find((d) => d.relPath === mandated.file)!;
+        if (!isLineIgnoredByComment(mandatedDoc.rawLines, mandated.mandatedPm!.line - 1, 'D-11')) {
+          findings.push({
+            ruleId: 'D-11',
+            severity: 'high',
+            file: mandated.file,
+            line: mandated.mandatedPm!.line,
+            headingSlug: mandatedDoc.lines[mandated.mandatedPm!.line - 1]?.headingSlug ?? 'root',
+            entity: `pm-forbidden:${mandated.mandatedPm!.pm}`,
+            title: 'Cross-Agent Package Manager Contradiction',
+            message: `'${mandated.file}' mandates '${mandated.mandatedPm!.pm}', while '${other.file}' explicitly forbids '${mandated.mandatedPm!.pm}'.`,
+            suggestion: `Unify package manager instructions across '${mandated.file}' and '${other.file}'.`,
+            fixable: false,
+            defaultOn: true,
+          });
+        }
         break;
       }
     }
@@ -906,19 +926,21 @@ export function detectCrossAgentHarnessConflicts(docs: ParsedMarkdownDoc[]): Raw
       const other = withRunner[i];
       if (first.mandatedTestRunner!.runner !== other.mandatedTestRunner!.runner) {
         const firstDoc = rootScopeDocs.find((d) => d.relPath === first.file)!;
-        findings.push({
-          ruleId: 'D-11',
-          severity: 'high',
-          file: first.file,
-          line: first.mandatedTestRunner!.line,
-          headingSlug: firstDoc.lines[first.mandatedTestRunner!.line - 1]?.headingSlug ?? 'root',
-          entity: `runner-conflict:${[first.mandatedTestRunner!.runner, other.mandatedTestRunner!.runner].sort().join('-vs-')}`,
-          title: 'Cross-Agent Test Runner Contradiction',
-          message: `'${first.file}' mandates '${first.mandatedTestRunner!.runner}', whereas '${other.file}' mandates '${other.mandatedTestRunner!.runner}'.`,
-          suggestion: `Unify test runner directives across '${first.file}' and '${other.file}'.`,
-          fixable: false,
-          defaultOn: true,
-        });
+        if (!isLineIgnoredByComment(firstDoc.rawLines, first.mandatedTestRunner!.line - 1, 'D-11')) {
+          findings.push({
+            ruleId: 'D-11',
+            severity: 'high',
+            file: first.file,
+            line: first.mandatedTestRunner!.line,
+            headingSlug: firstDoc.lines[first.mandatedTestRunner!.line - 1]?.headingSlug ?? 'root',
+            entity: `runner-conflict:${[first.mandatedTestRunner!.runner, other.mandatedTestRunner!.runner].sort().join('-vs-')}`,
+            title: 'Cross-Agent Test Runner Contradiction',
+            message: `'${first.file}' mandates '${first.mandatedTestRunner!.runner}', whereas '${other.file}' mandates '${other.mandatedTestRunner!.runner}'.`,
+            suggestion: `Unify test runner directives across '${first.file}' and '${other.file}'.`,
+            fixable: false,
+            defaultOn: true,
+          });
+        }
         break;
       }
     }
@@ -932,19 +954,21 @@ export function detectCrossAgentHarnessConflicts(docs: ParsedMarkdownDoc[]): Raw
       const other = withApiDir[i];
       if (first.mandatedApiDir!.dir !== other.mandatedApiDir!.dir) {
         const firstDoc = rootScopeDocs.find((d) => d.relPath === first.file)!;
-        findings.push({
-          ruleId: 'D-11',
-          severity: 'high',
-          file: first.file,
-          line: first.mandatedApiDir!.line,
-          headingSlug: firstDoc.lines[first.mandatedApiDir!.line - 1]?.headingSlug ?? 'root',
-          entity: `apidir-conflict:${first.mandatedApiDir!.dir}-vs-${other.mandatedApiDir!.dir}`,
-          title: 'Cross-Agent Architecture Directory Contradiction',
-          message: `'${first.file}' places API routes in '${first.mandatedApiDir!.dir}', whereas '${other.file}' places them in '${other.mandatedApiDir!.dir}'.`,
-          suggestion: `Synchronize architectural path assertions across agent harness files.`,
-          fixable: false,
-          defaultOn: true,
-        });
+        if (!isLineIgnoredByComment(firstDoc.rawLines, first.mandatedApiDir!.line - 1, 'D-11')) {
+          findings.push({
+            ruleId: 'D-11',
+            severity: 'high',
+            file: first.file,
+            line: first.mandatedApiDir!.line,
+            headingSlug: firstDoc.lines[first.mandatedApiDir!.line - 1]?.headingSlug ?? 'root',
+            entity: `apidir-conflict:${first.mandatedApiDir!.dir}-vs-${other.mandatedApiDir!.dir}`,
+            title: 'Cross-Agent Architecture Directory Contradiction',
+            message: `'${first.file}' places API routes in '${first.mandatedApiDir!.dir}', whereas '${other.file}' places them in '${other.mandatedApiDir!.dir}'.`,
+            suggestion: `Synchronize architectural path assertions across agent harness files.`,
+            fixable: false,
+            defaultOn: true,
+          });
+        }
         break;
       }
     }

@@ -97,8 +97,8 @@ function safeRootDirExists(rootCandidate: string): boolean {
   return exists;
 }
 
-function isWindowsStyleCanonical(canon: string): boolean {
-  return /^[a-z]:(?:\/|$)/.test(canon);
+function isRawNonPosixWindowsSyntax(rawPath: string): boolean {
+  return /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\\?\\|\/\/\?\/)/.test(rawPath.trim());
 }
 
 /**
@@ -108,7 +108,7 @@ function isWindowsStyleCanonical(canon: string): boolean {
  */
 export function pathComparisonKey(rawOrCanonical: string): string {
   const canon = canonicalizePath(rawOrCanonical);
-  return isWindowsStyleCanonical(canon) ? canon.toLowerCase() : canon;
+  return /^[a-z]:(?:\/|$)/.test(canon) ? canon.toLowerCase() : canon;
 }
 
 /**
@@ -146,9 +146,9 @@ export function resolveGitCommonDirFs(
 ): string | null {
   if (!startDir) return null;
 
-  // Cross-platform synthetic Windows/WSL/GitBash paths that don't exist on a macOS/Linux host cannot walk host fs
-  const canonInput = canonicalizePath(startDir);
-  if (process.platform !== 'win32' && isWindowsStyleCanonical(canonInput)) {
+  // Only skip host fs walk on non-win32 when input uses raw Windows drive/UNC syntax (e.g. C:\... or \\?\...)
+  // Real WSL2 mounted paths (/mnt/c/...) start with '/' and MUST walk the filesystem normally!
+  if (process.platform !== 'win32' && isRawNonPosixWindowsSyntax(startDir)) {
     return null;
   }
 
@@ -222,7 +222,7 @@ export interface RepoAttributionTarget {
 export async function resolveTargetRepoIdentity(targetDir: string): Promise<RepoAttributionTarget> {
   const commonDirCache = new Map<string, string | null>();
   const isSyntheticWinOnPosix =
-    process.platform !== 'win32' && isWindowsStyleCanonical(canonicalizePath(targetDir));
+    process.platform !== 'win32' && isRawNonPosixWindowsSyntax(targetDir);
 
   if (isSyntheticWinOnPosix) {
     return {

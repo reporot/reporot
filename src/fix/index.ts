@@ -74,12 +74,16 @@ export async function runSafeFixes(params: {
       fs.writeFileSync(previewPatchPath, patchBody, 'utf8');
 
       let backupPath: string | undefined;
+      let didApply = false;
       if (params.apply) {
-        backupPath = path.join(backupsDir, `${f.file.replace(/\//g, '__')}.bak`);
-        fs.copyFileSync(srcAbs, backupPath);
         const destAbs = path.join(repoRoot, targetRel);
-        fs.writeFileSync(destAbs, newContent, 'utf8');
-        fs.unlinkSync(srcAbs);
+        if (!fs.existsSync(destAbs)) {
+          backupPath = path.join(backupsDir, `${f.file.replace(/\//g, '__')}.bak`);
+          fs.copyFileSync(srcAbs, backupPath);
+          fs.writeFileSync(destAbs, newContent, 'utf8');
+          fs.unlinkSync(srcAbs);
+          didApply = true;
+        }
       }
 
       actions.push({
@@ -87,7 +91,7 @@ export async function runSafeFixes(params: {
         sourceFile: f.file,
         targetFile: targetRel,
         description: `Migrate silent dead Cursor rule '${f.file}' -> '${targetRel}'`,
-        applied: Boolean(params.apply),
+        applied: didApply,
         previewPatchPath,
         backupPath,
       });

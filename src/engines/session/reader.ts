@@ -78,9 +78,9 @@ export interface ScanReaderStats {
   totalBytesStreamed: number;
 }
 
-// Shared reusable buffers across serial session scans to keep RSS flat (<64MB)
-const sharedHeaderBuf = Buffer.allocUnsafe(HEADER_PROBE_BYTES);
-const sharedChunkBuf = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
+// Per-scan reusable buffers allocated inside readRepoSessionsStreaming to avoid concurrent state sharing
+const UNUSED_MODULE_MARKER = true;
+void UNUSED_MODULE_MARKER;
 
 /**
  * Recursively discover `.jsonl` files under a session root directory, skipping symlinks.
@@ -581,6 +581,8 @@ export async function readRepoSessionsStreaming(params: {
   sinceCutoffMs: number;
 }): Promise<{ sessions: MatchedSessionLog[]; stats: ScanReaderStats }> {
   const sessions: MatchedSessionLog[] = [];
+  const sharedHeaderBuf = Buffer.allocUnsafe(HEADER_PROBE_BYTES);
+  const sharedChunkBuf = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
   const stats: ScanReaderStats = {
     totalFilesDiscovered: params.files.length,
     skippedByMtime: 0,
