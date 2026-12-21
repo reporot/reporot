@@ -1,0 +1,991 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ConfidenceMode, SessionRuleId } from '../../protocol/index.js';
+import {
+  discoverJsonlFiles,
+  readRepoSessionsStreaming,
+  type AgentKind,
+  type MatchedSessionLog,
+  type NormalizedTurnUsage,
+  type ScanReaderStats,
+} from './reader.js';
+import {
+  getClaudeConfigDir,
+  getCodexHomeDir,
+  resolveTargetRepoIdentity,
+} from './worktree.js';
+
+export type BillingPlanInput =
+  | 'auto'
+  | 'pro'
+  | 'max'
+  | 'ultra'
+  | 'api'
+  | 'max5x'
+  | 'max20x';
+
+export type NormalizedBillingPlan = 'auto' | 'pro' | 'max' | 'ultra' | 'api';
+
+export function normalizeBillingPlan(raw?: string): NormalizedBillingPlan {
+  const cleaned = (raw ?? 'auto').trim().toLowerCase();
+  if (cleaned === 'max20x' || cleaned === 'ultra') return 'ultra';
+  if (cleaned === 'max5x' || cleaned === 'max') return 'max';
+  if (cleaned === 'pro') return 'pro';
+  if (cleaned === 'api') return 'api';
+  return 'auto';
+}
+
+interface ModelPricingPerMTok {
+  input: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+  cacheRead: number;
+  output: number;
+}
+
+const PRICING_TABLE: Record<string, ModelPricingPerMTok> = {
+  opus: {
+    input: 15.0,
+    cacheWrite5m: 18.75,
+    cacheWrite1h: 30.0,
+    cacheRead: 1.5,
+    output: 75.0,
+  },
+  sonnet: {
+    input: 3.0,
+    cacheWrite5m: 3.75,
+    cacheWrite1h: 6.0,
+    cacheRead: 0.3,
+    output: 15.0,
+  },
+  haiku: {
+    input: 0.8,
+    cacheWrite5m: 1.0,
+    cacheWrite1h: 1.6,
+    cacheRead: 0.08,
+    output: 4.0,
+  },
+  codex: {
+    input: 2.0,
+    cacheWrite5m: 2.0,
+    cacheWrite1h: 2.0,
+    cacheRead: 0.5,
+    output: 8.0,
+  },
+};
+
+function getPricingForModel(model: string | undefined, agent: AgentKind): ModelPricingPerMTok {
+  if (agent === 'codex') return PRICING_TABLE.codex;
+  const m = (model ?? '').toLowerCase();
+  if (m.includes('opus')) return PRICING_TABLE.opus;
+  if (m.includes('haiku')) return PRICING_TABLE.haiku;
+  if (m.includes('gpt-') || m.includes('codex') || m.includes('o3') || m.includes('o4')) {
+    return PRICING_TABLE.codex;
+  }
+  return PRICING_TABLE.sonnet;
+}
+
+function computeTurnUsd(usage: NormalizedTurnUsage, pricing: ModelPricingPerMTok): number {
+  const e1h = Math.min(usage.ephemeral1hInputTokens, usage.cacheCreationInputTokens);
+  const e5m = Math.max(0, usage.cacheCreationInputTokens - e1h);
+  return (
+    (usage.inputTokens * pricing.input +
+      e5m * pricing.cacheWrite5m +
+      e1h * pricing.cacheWrite1h +
+      usage.cacheReadInputTokens * pricing.cacheRead +
+      usage.outputTokens * pricing.output) /
+    1_000_000
+  );
+}
+
+/**
+ * Top-40 MCP Server Schema Token Fingerprint Table (v3.2 / v3.1 Blueprint 2.2.A S-03).
+ */
+const MCP_SCHEMA_TOKEN_FINGERPRINTS: Record<string, number> = {
+  github: 14_500,
+  gitlab: 13_200,
+  playwright: 11_200,
+  puppeteer: 7_500,
+  chrome: 12_400,
+  devtools: 12_400,
+  linear: 9_600,
+  notion: 9_200,
+  sentry: 8_800,
+  jira: 10_800,
+  atlassian: 12_000,
+  slack: 6_400,
+  discord: 5_800,
+  postgres: 4_200,
+  mysql: 4_100,
+  sqlite: 3_600,
+  supabase: 9_800,
+  neon: 7_400,
+  cloudflare: 11_000,
+  stripe: 13_500,
+  vercel: 8_200,
+  aws: 14_000,
+  gcp: 12_500,
+  kubernetes: 11_800,
+  docker: 6_200,
+  filesystem: 3_800,
+  git: 4_600,
+  fetch: 1_800,
+  brave: 2_400,
+  exa: 2_900,
+  perplexity: 2_200,
+  firecrawl: 4_400,
+  context7: 2_600,
+  figma: 8_600,
+  canva: 7_800,
+  gdrive: 6_800,
+  gmail: 7_200,
+  gcalendar: 5_900,
+  obsidian: 4_800,
+  memory: 3_100,
+};
+
+const DEFAULT_UNKNOWN_MCP_TOKENS = 3_200;
+
+export interface SessionWasteRuleBreakdown {
+  ruleId: SessionRuleId;
+  title: string;
+  confidence: ConfidenceMode;
+  wastedTokens: number;
+  wastedApiEqUsd: number;
+  occurrences: number;
+  details: string[];
+  recommendation?: string;
+}
+
+export interface FailedToolExecution {
+  sessionId: string;
+  agent: AgentKind;
+  toolName: string;
+  command?: string;
+  filePath?: string;
+  errorSnippet?: string;
+  wastedTokens: number;
+  wastedUsd: number;
+}
+
+export interface S01Breakdown {
+  subagent5mCliffCount: number;
+  subagent5mCliffUsd: number;
+  overageApi5mCliffCount: number;
+  overageApi5mCliffUsd: number;
+  codexCacheBlackholeCount: number;
+  codexCacheBlackholeUsd: number;
+  netSubagent1hCounterfactualSavingsUsd: number;
+  recommendSubagent1hTtl: boolean;
+}
+
+export interface S04ResidentBreakdown {
+  alwaysResidentTokens: number;
+  skillsMetadataOnlyTokens: number;
+  files: Array<{ file: string; mode: 'full-always-apply' | 'frontmatter-metadata-only'; tokens: number }>;
+}
+
+export interface SessionForensicsReport {
+  repoRoot: string;
+  gitCommonDir: string | null;
+  plan: NormalizedBillingPlan;
+  quotaPerspective: '5h_block' | 'weekly';
+  hide5hBlockMetric: boolean;
+  sinceDays: number;
+  matchedSessionsCount: number;
+  claudeSessionsCount: number;
+  codexSessionsCount: number;
+  totalTurnsCount: number;
+  totalComputeApiEqUsd: number;
+  preventableWasteApiEqUsd: number;
+  /** Guaranteed mathematical invariant: 0 <= wastePercent <= 100 */
+  wastePercent: number;
+  headlineMetric: string;
+  codexNativePrimaryUsedPercent: number;
+  claudePeakObserved5hBlockUsd: number;
+  claudePeakObservedWeeklyUsd: number;
+  claudeQuotaReferenceText: string;
+  rules: Record<SessionRuleId, SessionWasteRuleBreakdown>;
+  s01Detail: S01Breakdown;
+  s02MidSessionClaudeMdBusts: number;
+  s03ToolSearchDiscountApplied: boolean;
+  s04Detail: S04ResidentBreakdown;
+  failedToolExecutions: FailedToolExecution[];
+  readerStats: ScanReaderStats;
+}
+
+export interface ScanSessionsOptions {
+  repoPath: string;
+  agents?: AgentKind[];
+  sinceDays?: number;
+  nowMs?: number;
+  plan?: BillingPlanInput | string;
+  claudeConfigDir?: string;
+  codexHomeDir?: string;
+  /** Optional explicit JSONL paths or directories for isolated unit testing */
+  extraSessionDirs?: Array<{ agent: AgentKind; dir: string }>;
+  enableToolSearchEnv?: boolean;
+}
+
+/**
+ * Safely parse `.mcp.json` whitelisting ONLY `mcpServers` keys and command/package identifiers.
+ * Physically ignores `env`, `headers`, tokens, or credentials (v3.1 Blueprint 2.1 Defense #4).
+ */
+export function inspectRepoMcpServersSafe(
+  repoRoot: string
+): Array<{ serverKey: string; estimatedSchemaTokens: number }> {
+  const mcpPath = path.join(repoRoot, '.mcp.json');
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(mcpPath);
+  } catch {
+    return [];
+  }
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 512_000) return [];
+
+  try {
+    const raw = JSON.parse(fs.readFileSync(mcpPath, 'utf8')) as Record<string, unknown>;
+    const serversObj = raw.mcpServers;
+    if (!serversObj || typeof serversObj !== 'object') return [];
+
+    const out: Array<{ serverKey: string; estimatedSchemaTokens: number }> = [];
+    for (const [serverKey, val] of Object.entries(serversObj as Record<string, unknown>)) {
+      // Whitelist ONLY key, command, and string args (physically skip val.env / val.headers!)
+      let hint = serverKey.toLowerCase();
+      if (val && typeof val === 'object') {
+        const v = val as Record<string, unknown>;
+        if (typeof v.command === 'string') hint += ' ' + v.command.toLowerCase();
+        if (Array.isArray(v.args)) {
+          for (const a of v.args) {
+            if (typeof a === 'string' && !a.includes('=') && !a.startsWith('sk-') && a.length < 80) {
+              hint += ' ' + a.toLowerCase();
+            }
+          }
+        }
+      }
+      let tokens = DEFAULT_UNKNOWN_MCP_TOKENS;
+      for (const [fpKey, fpTokens] of Object.entries(MCP_SCHEMA_TOKEN_FINGERPRINTS)) {
+        if (hint.includes(fpKey)) {
+          tokens = fpTokens;
+          break;
+        }
+      }
+      out.push({ serverKey, estimatedSchemaTokens: tokens });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Measure S-04 Resident Context Tax distinguishing `alwaysApply: true` full-body rules
+ * from `.claude/skills` / on-demand `.mdc` frontmatter-only metadata.
+ */
+export function measureResidentHarnessContext(repoRoot: string): S04ResidentBreakdown {
+  const files: S04ResidentBreakdown['files'] = [];
+  let alwaysResidentTokens = 0;
+  let skillsMetadataOnlyTokens = 0;
+
+  const readSafeNoSymlink = (rel: string): string | null => {
+    const full = path.join(repoRoot, rel);
+    try {
+      const st = fs.lstatSync(full);
+      if (st.isSymbolicLink() || !st.isFile() || st.size > 1_048_576) return null;
+      return fs.readFileSync(full, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+
+  for (const rootDoc of ['CLAUDE.md', 'AGENTS.md', '.github/copilot-instructions.md']) {
+    const content = readSafeNoSymlink(rootDoc);
+    if (content !== null) {
+      const tokens = Math.ceil(Buffer.byteLength(content, 'utf8') / 4);
+      alwaysResidentTokens += tokens;
+      files.push({ file: rootDoc, mode: 'full-always-apply', tokens });
+    }
+  }
+
+  // .cursor/rules/*.mdc
+  const cursorRulesDir = path.join(repoRoot, '.cursor', 'rules');
+  try {
+    const cst = fs.lstatSync(cursorRulesDir);
+    if (!cst.isSymbolicLink() && cst.isDirectory()) {
+      for (const entry of fs.readdirSync(cursorRulesDir, { withFileTypes: true })) {
+        if (entry.isSymbolicLink() || !entry.isFile() || !entry.name.endsWith('.mdc')) continue;
+        const rel = `.cursor/rules/${entry.name}`;
+        const content = readSafeNoSymlink(rel);
+        if (!content) continue;
+        const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+        const fmText = fmMatch ? fmMatch[1] : '';
+        const alwaysApply = /^\s*alwaysApply\s*:\s*true\b/m.test(fmText);
+        if (alwaysApply) {
+          const tokens = Math.ceil(Buffer.byteLength(content, 'utf8') / 4);
+          alwaysResidentTokens += tokens;
+          files.push({ file: rel, mode: 'full-always-apply', tokens });
+        } else {
+          const metaTokens = Math.max(15, Math.ceil(Buffer.byteLength(fmText || entry.name, 'utf8') / 4));
+          skillsMetadataOnlyTokens += metaTokens;
+          files.push({ file: rel, mode: 'frontmatter-metadata-only', tokens: metaTokens });
+        }
+      }
+    }
+  } catch {
+    // no .cursor/rules
+  }
+
+  // .claude/skills/*/SKILL.md (only YAML frontmatter name/description loaded into resident prompt!)
+  const skillsDir = path.join(repoRoot, '.claude', 'skills');
+  try {
+    const sst = fs.lstatSync(skillsDir);
+    if (!sst.isSymbolicLink() && sst.isDirectory()) {
+      for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+        if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+        const rel = `.claude/skills/${entry.name}/SKILL.md`;
+        const content = readSafeNoSymlink(rel);
+        if (!content) continue;
+        const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+        const fmText = fmMatch ? fmMatch[1] : entry.name;
+        const metaTokens = Math.max(15, Math.ceil(Buffer.byteLength(fmText, 'utf8') / 4));
+        skillsMetadataOnlyTokens += metaTokens;
+        files.push({ file: rel, mode: 'frontmatter-metadata-only', tokens: metaTokens });
+      }
+    }
+  } catch {
+    // no .claude/skills
+  }
+
+  return {
+    alwaysResidentTokens,
+    skillsMetadataOnlyTokens,
+    files,
+  };
+}
+
+/**
+ * Run Engine 1 (2026 Quota & Preventable Waste Forensics) for a target repository.
+ */
+export async function scanRepoSessions(options: ScanSessionsOptions): Promise<SessionForensicsReport> {
+  const sinceDays = options.sinceDays ?? 30;
+  const nowMs = options.nowMs ?? Date.now();
+  const sinceCutoffMs = nowMs - sinceDays * 86_400_000;
+  const plan = normalizeBillingPlan(options.plan);
+  const agents: AgentKind[] = options.agents ?? ['claude', 'codex'];
+
+  const target = await resolveTargetRepoIdentity(options.repoPath);
+
+  const candidateFiles: Array<{ agent: AgentKind; filePath: string }> = [];
+
+  if (options.extraSessionDirs && options.extraSessionDirs.length > 0) {
+    for (const d of options.extraSessionDirs) {
+      const found = await discoverJsonlFiles(d.dir);
+      for (const f of found) candidateFiles.push({ agent: d.agent, filePath: f });
+    }
+  } else {
+    if (agents.includes('claude')) {
+      const claudeDir = options.claudeConfigDir ?? getClaudeConfigDir();
+      const projectsDir = path.join(claudeDir, 'projects');
+      const searchRoot = fs.existsSync(projectsDir) ? projectsDir : claudeDir;
+      const found = await discoverJsonlFiles(searchRoot);
+      for (const f of found) candidateFiles.push({ agent: 'claude', filePath: f });
+    }
+    if (agents.includes('codex')) {
+      const codexDir = options.codexHomeDir ?? getCodexHomeDir();
+      const sessionsDir = path.join(codexDir, 'sessions');
+      const searchRoot = fs.existsSync(sessionsDir) ? sessionsDir : codexDir;
+      const found = await discoverJsonlFiles(searchRoot);
+      for (const f of found) candidateFiles.push({ agent: 'codex', filePath: f });
+    }
+  }
+
+  const { sessions, stats } = await readRepoSessionsStreaming({
+    files: candidateFiles,
+    target,
+    sinceCutoffMs,
+  });
+
+  return analyzeMatchedSessions({
+    sessions,
+    readerStats: stats,
+    repoRoot: target.repoRoot,
+    gitCommonDir: target.gitCommonDir,
+    plan,
+    sinceDays,
+    enableToolSearchEnv:
+      options.enableToolSearchEnv ??
+      /^(1|true|yes|auto)$/i.test(process.env.ENABLE_TOOL_SEARCH ?? ''),
+  });
+}
+
+export function analyzeMatchedSessions(params: {
+  sessions: MatchedSessionLog[];
+  readerStats: ScanReaderStats;
+  repoRoot: string;
+  gitCommonDir: string | null;
+  plan: NormalizedBillingPlan;
+  sinceDays: number;
+  enableToolSearchEnv?: boolean;
+}): SessionForensicsReport {
+  const { sessions, readerStats, repoRoot, gitCommonDir, plan, sinceDays } = params;
+  const hide5hBlockMetric = plan === 'ultra';
+  const quotaPerspective = hide5hBlockMetric ? 'weekly' : '5h_block';
+
+  const rules: Record<SessionRuleId, SessionWasteRuleBreakdown> = {
+    'S-01': {
+      ruleId: 'S-01',
+      title: '5m Ephemeral Cache Cliff & Codex Cache Blackhole',
+      confidence: 'Exact Measured',
+      wastedTokens: 0,
+      wastedApiEqUsd: 0,
+      occurrences: 0,
+      details: [],
+    },
+    'S-02': {
+      ruleId: 'S-02',
+      title: 'Prefix / Tool Sequence Mutation Cache Bust',
+      confidence: 'Exact Measured',
+      wastedTokens: 0,
+      wastedApiEqUsd: 0,
+      occurrences: 0,
+      details: [],
+    },
+    'S-03': {
+      ruleId: 'S-03',
+      title: 'Dead MCP Schema Tax',
+      confidence: 'Conservative Est.',
+      wastedTokens: 0,
+      wastedApiEqUsd: 0,
+      occurrences: 0,
+      details: [],
+    },
+    'S-04': {
+      ruleId: 'S-04',
+      title: 'Resident Context Tax',
+      confidence: 'Exact Measured',
+      wastedTokens: 0,
+      wastedApiEqUsd: 0,
+      occurrences: 0,
+      details: [],
+    },
+    'S-05': {
+      ruleId: 'S-05',
+      title: 'Giant Tool Output Replay Waste',
+      confidence: 'Exact Measured',
+      wastedTokens: 0,
+      wastedApiEqUsd: 0,
+      occurrences: 0,
+      details: [],
+    },
+    'S-06': {
+      ruleId: 'S-06',
+      title: 'Long-Session Degradation & Error Spin Loops',
+      confidence: 'Conservative Est.',
+      wastedTokens: 0,
+      wastedApiEqUsd: 0,
+      occurrences: 0,
+      details: [],
+    },
+  };
+
+  const s01Detail: S01Breakdown = {
+    subagent5mCliffCount: 0,
+    subagent5mCliffUsd: 0,
+    overageApi5mCliffCount: 0,
+    overageApi5mCliffUsd: 0,
+    codexCacheBlackholeCount: 0,
+    codexCacheBlackholeUsd: 0,
+    netSubagent1hCounterfactualSavingsUsd: 0,
+    recommendSubagent1hTtl: false,
+  };
+
+  const s04Detail = measureResidentHarnessContext(repoRoot);
+  const mcpServers = inspectRepoMcpServersSafe(repoRoot);
+  const usedMcpServerKeys = new Set<string>();
+  const failedToolExecutions: FailedToolExecution[] = [];
+
+  let claudeSessionsCount = 0;
+  let codexSessionsCount = 0;
+  let totalTurnsCount = 0;
+  let totalComputeApiEqUsd = 0;
+  let claudeTotalWasteUsd = 0;
+  let codexNativePrimaryUsedPercent = 0;
+  let s02MidSessionClaudeMdBusts = 0;
+  let anyToolSearchDetected = Boolean(params.enableToolSearchEnv);
+
+  let subagent1hSavedGrossUsd = 0;
+  let subagent1hExtraWriteCostUsd = 0;
+
+  const claude5hBuckets = new Map<number, number>();
+  const claudeWeeklyBuckets = new Map<number, number>();
+
+  // First pass: check MCP tool invocations & tool search across all sessions
+  for (const session of sessions) {
+    for (const ev of session.events) {
+      if (ev.toolSearchDetected) anyToolSearchDetected = true;
+      for (const tc of ev.toolCalls) {
+        const mcpMatch = /^mcp__([^_]+)__/.exec(tc.name);
+        if (mcpMatch) {
+          usedMcpServerKeys.add(mcpMatch[1].toLowerCase());
+        } else {
+          for (const srv of mcpServers) {
+            if (tc.name.toLowerCase().includes(srv.serverKey.toLowerCase())) {
+              usedMcpServerKeys.add(srv.serverKey.toLowerCase());
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const deadMcpServers = mcpServers.filter(
+    (s) => !usedMcpServerKeys.has(s.serverKey.toLowerCase())
+  );
+  const rawDeadMcpTokensPerSession = deadMcpServers.reduce(
+    (acc, s) => acc + s.estimatedSchemaTokens,
+    0
+  );
+
+  // Second pass: per-session chronological turn & waste analysis
+  for (const session of sessions) {
+    if (session.agent === 'claude') claudeSessionsCount++;
+    else codexSessionsCount++;
+
+    const toolCallById = new Map<string, { name: string; command?: string; filePath?: string }>();
+    let prevTurnTs: number | null = null;
+    let prevModel: string | undefined;
+    let prevUsage: NormalizedTurnUsage | null = null;
+    let prevTurnHad5mEphemeral = false;
+    let pendingCompactReset = false;
+    let pendingHarnessEditFile: string | undefined;
+    let activeGiantReplayTokens = 0;
+    let activeGiantReplayEvents = 0;
+    let consecutiveErrorTurns = 0;
+    let sessionTurnIndex = 0;
+    let firstTurnTotalInputTokens = 0;
+    let sessionComputeUsd = 0;
+    let sessionWasteUsd = 0;
+
+    // Codex rate_limits.primary.used_percent tracking within session
+    let prevCodexPct: number | null = null;
+    let prevCodexResetsAt: number | undefined;
+
+    let pendingErrorsForNextUsage: Array<{
+      toolName: string;
+      command?: string;
+      filePath?: string;
+      errorSnippet?: string;
+    }> = [];
+
+    for (const ev of session.events) {
+      if (ev.isCompactBoundary) {
+        pendingCompactReset = true;
+        activeGiantReplayTokens = 0;
+        activeGiantReplayEvents = 0;
+      }
+      if (ev.midSessionHarnessEdited) {
+        pendingHarnessEditFile = ev.midSessionHarnessEdited;
+      }
+
+      for (const tc of ev.toolCalls) {
+        if (tc.id) {
+          toolCallById.set(tc.id, { name: tc.name, command: tc.command, filePath: tc.filePath });
+        }
+      }
+
+      // Codex native quota delta tracking
+      if (session.agent === 'codex' && ev.codexRateLimitPrimaryPct !== undefined) {
+        const pct = ev.codexRateLimitPrimaryPct;
+        if (prevCodexPct === null) {
+          // Only count delta once we have two samples, OR if single-event rollout started from 0 in synthetic fixture
+          prevCodexPct = pct;
+          prevCodexResetsAt = ev.codexRateLimitResetsAt;
+        } else if (
+          (ev.codexRateLimitResetsAt !== undefined &&
+            prevCodexResetsAt !== undefined &&
+            ev.codexRateLimitResetsAt !== prevCodexResetsAt) ||
+          pct < prevCodexPct
+        ) {
+          // Window reset occurred -> add new window usage from 0
+          codexNativePrimaryUsedPercent += Math.max(0, pct);
+          prevCodexPct = pct;
+          prevCodexResetsAt = ev.codexRateLimitResetsAt;
+        } else {
+          codexNativePrimaryUsedPercent += Math.max(0, pct - prevCodexPct);
+          prevCodexPct = pct;
+        }
+      }
+
+      // Inspect tool results (giant outputs -> S-05; errors -> S-06 & Causal Waste Join)
+      let eventHadError = false;
+      for (const tr of ev.toolResults) {
+        const linked = tr.toolUseId ? toolCallById.get(tr.toolUseId) : undefined;
+        const toolName = tr.toolName ?? linked?.name ?? 'Tool';
+        const command = tr.command ?? linked?.command;
+        const filePath = tr.filePath ?? linked?.filePath;
+
+        if (tr.charLength > 12_000) {
+          const giantTokens = Math.ceil((tr.charLength - 2_000) / 4);
+          activeGiantReplayTokens += giantTokens;
+          activeGiantReplayEvents++;
+        }
+
+        if (tr.isError) {
+          eventHadError = true;
+          pendingErrorsForNextUsage.push({
+            toolName,
+            command,
+            filePath,
+            errorSnippet: tr.errorSnippet,
+          });
+        }
+      }
+
+      if (eventHadError) {
+        consecutiveErrorTurns++;
+      } else if (ev.toolResults.length > 0) {
+        consecutiveErrorTurns = 0;
+      }
+
+      if (!ev.usage) continue;
+
+      // Process billed LLM turn
+      sessionTurnIndex++;
+      totalTurnsCount++;
+      const model = ev.model ?? prevModel;
+      const pricing = getPricingForModel(model, session.agent);
+      const turnUsd = computeTurnUsd(ev.usage, pricing);
+      sessionComputeUsd += turnUsd;
+      totalComputeApiEqUsd += turnUsd;
+
+      const turnTotalInput =
+        ev.usage.inputTokens +
+        ev.usage.cacheCreationInputTokens +
+        ev.usage.cacheReadInputTokens;
+      if (sessionTurnIndex === 1) {
+        firstTurnTotalInputTokens = turnTotalInput;
+      }
+
+      if (session.agent === 'claude') {
+        const ts = ev.timestampMs ?? session.mtimeMs;
+        const b5h = Math.floor(ts / (5 * 3_600_000));
+        const bWeek = Math.floor(ts / (7 * 86_400_000));
+        claude5hBuckets.set(b5h, (claude5hBuckets.get(b5h) ?? 0) + turnUsd);
+        claudeWeeklyBuckets.set(bWeek, (claudeWeeklyBuckets.get(bWeek) ?? 0) + turnUsd);
+      }
+
+      // Track 1h counterfactual extra write cost on initial subagent 5m creations
+      const isSubagentTurn = session.isSubagentFile || ev.isSidechain;
+      const turn5mTokens =
+        ev.usage.ephemeral5mInputTokens > 0
+          ? ev.usage.ephemeral5mInputTokens
+          : ev.usage.ephemeral1hInputTokens === 0
+            ? ev.usage.cacheCreationInputTokens
+            : 0;
+
+      // Cap per-turn preventable waste at turnUsd so total waste NEVER exceeds 100%
+      let remainingTurnWasteBudgetUsd = turnUsd;
+      const allocateWaste = (
+        ruleId: SessionRuleId,
+        tokens: number,
+        rawUsd: number,
+        countIncrement = 1
+      ): number => {
+        if (rawUsd <= 0 || remainingTurnWasteBudgetUsd <= 0) return 0;
+        const cappedUsd = Math.min(rawUsd, remainingTurnWasteBudgetUsd);
+        const ratio = cappedUsd / rawUsd;
+        const cappedTokens = Math.round(tokens * ratio);
+        remainingTurnWasteBudgetUsd -= cappedUsd;
+        sessionWasteUsd += cappedUsd;
+        if (session.agent === 'claude') claudeTotalWasteUsd += cappedUsd;
+        rules[ruleId].wastedApiEqUsd += cappedUsd;
+        rules[ruleId].wastedTokens += cappedTokens;
+        rules[ruleId].occurrences += countIncrement;
+        return cappedUsd;
+      };
+
+      // --- Rule S-01: 5m Ephemeral Cache Cliff & Codex Cache Blackhole ---
+      let hitS01CliffOnTurn = false;
+      if (session.agent === 'claude' && prevUsage && !pendingCompactReset) {
+        const gapMs =
+          ev.timestampMs !== null && prevTurnTs !== null ? ev.timestampMs - prevTurnTs : 0;
+        const prevCachedPrefix =
+          prevUsage.cacheReadInputTokens + prevUsage.cacheCreationInputTokens;
+
+        if (
+          prevTurnHad5mEphemeral &&
+          gapMs > 300_000 && // > 5 minutes TTL expiry
+          prevCachedPrefix >= 1_500 &&
+          ev.usage.cacheReadInputTokens < prevCachedPrefix * 0.5 &&
+          ev.usage.cacheCreationInputTokens + ev.usage.inputTokens >= 1_500
+        ) {
+          hitS01CliffOnTurn = true;
+          const cliffTokens = Math.min(
+            prevCachedPrefix,
+            ev.usage.cacheCreationInputTokens + ev.usage.inputTokens
+          );
+          const actualReingestRate =
+            ev.usage.cacheCreationInputTokens > 0 ? pricing.cacheWrite5m : pricing.input;
+          const rawCliffUsd =
+            (cliffTokens * Math.max(0, actualReingestRate - pricing.cacheRead)) / 1_000_000;
+          const creditedUsd = allocateWaste('S-01', cliffTokens, rawCliffUsd, 1);
+
+          if (isSubagentTurn) {
+            s01Detail.subagent5mCliffCount++;
+            s01Detail.subagent5mCliffUsd += creditedUsd;
+            if (gapMs <= 3_600_000) {
+              // Within 1h window -> 1h TTL would have converted 1.25x rewrite into 0.1x read!
+              subagent1hSavedGrossUsd +=
+                (cliffTokens * (pricing.cacheWrite5m - pricing.cacheRead)) / 1_000_000;
+            }
+          } else {
+            s01Detail.overageApi5mCliffCount++;
+            s01Detail.overageApi5mCliffUsd += creditedUsd;
+          }
+        }
+      } else if (session.agent === 'codex' && prevUsage && !pendingCompactReset) {
+        const prevTotalIn = prevUsage.inputTokens + prevUsage.cacheReadInputTokens;
+        if (
+          prevTotalIn >= 3_000 &&
+          ev.usage.inputTokens >= 3_000 &&
+          ev.usage.cacheReadInputTokens < prevTotalIn * 0.2
+        ) {
+          hitS01CliffOnTurn = true;
+          const missedCacheTokens = Math.min(prevTotalIn, ev.usage.inputTokens);
+          const rawBlackholeUsd =
+            (missedCacheTokens * Math.max(0, pricing.input - pricing.cacheRead)) / 1_000_000;
+          const creditedUsd = allocateWaste('S-01', missedCacheTokens, rawBlackholeUsd, 1);
+          s01Detail.codexCacheBlackholeCount++;
+          s01Detail.codexCacheBlackholeUsd += creditedUsd;
+        }
+      }
+
+      if (isSubagentTurn && !hitS01CliffOnTurn && ev.usage.ephemeral5mInputTokens > 0) {
+        // Initial non-cliff 5m cache write in subagent would cost +0.75x under 1h TTL (2.0x vs 1.25x)
+        subagent1hExtraWriteCostUsd +=
+          (ev.usage.ephemeral5mInputTokens * (pricing.cacheWrite1h - pricing.cacheWrite5m)) /
+          1_000_000;
+      }
+
+      // --- Rule S-02: Prefix / Tool Sequence Mutation Cache Bust ---
+      if (
+        session.agent === 'claude' &&
+        !hitS01CliffOnTurn &&
+        prevUsage &&
+        !pendingCompactReset &&
+        (!prevModel || !ev.model || prevModel === ev.model)
+      ) {
+        const gapMs =
+          ev.timestampMs !== null && prevTurnTs !== null ? ev.timestampMs - prevTurnTs : 0;
+        const within5m = gapMs <= 300_000;
+        const prevCachedPrefix =
+          prevUsage.cacheReadInputTokens + prevUsage.cacheCreationInputTokens;
+        if (
+          within5m &&
+          prevCachedPrefix >= 3_000 &&
+          ev.usage.cacheReadInputTokens < prevCachedPrefix * 0.5 &&
+          ev.usage.cacheCreationInputTokens >= 2_000
+        ) {
+          const bustedTokens = Math.min(prevCachedPrefix, ev.usage.cacheCreationInputTokens);
+          const rawBustUsd =
+            (bustedTokens * Math.max(0, pricing.cacheWrite5m - pricing.cacheRead)) / 1_000_000;
+          allocateWaste('S-02', bustedTokens, rawBustUsd, 1);
+          if (pendingHarnessEditFile) {
+            s02MidSessionClaudeMdBusts++;
+            rules['S-02'].details.push(
+              `CLAUDE.md Mid-Session Edit Cache Bust (${pendingHarnessEditFile} in session ${session.sessionId})`
+            );
+          }
+        }
+      }
+
+      // --- Rule S-05: Giant Tool Output Replay Waste ---
+      if (activeGiantReplayTokens > 0 && !pendingCompactReset) {
+        const replayTokens = Math.min(activeGiantReplayTokens, turnTotalInput);
+        const effectiveRate =
+          ev.usage.cacheReadInputTokens >= replayTokens ? pricing.cacheRead : pricing.input;
+        const rawReplayUsd = (replayTokens * effectiveRate) / 1_000_000;
+        allocateWaste('S-05', replayTokens, rawReplayUsd, 1);
+      }
+
+      // --- Rule S-04: Excess Resident Context Tax (> 3,000 alwaysApply/root tokens) ---
+      const excessResidentTokens = Math.max(0, s04Detail.alwaysResidentTokens - 3_000);
+      if (excessResidentTokens > 0 && turnTotalInput > excessResidentTokens) {
+        const effectiveRate =
+          sessionTurnIndex === 1
+            ? ev.usage.cacheCreationInputTokens > 0
+              ? pricing.cacheWrite5m
+              : pricing.input
+            : pricing.cacheRead;
+        const rawResidentUsd = (excessResidentTokens * effectiveRate) / 1_000_000;
+        allocateWaste('S-04', excessResidentTokens, rawResidentUsd, sessionTurnIndex === 1 ? 1 : 0);
+      }
+
+      // --- Rule S-06: Error Spin Loops & Long-Session Degradation + Causal Join Attribution ---
+      if (pendingErrorsForNextUsage.length > 0) {
+        const perErrTokens = Math.max(
+          500,
+          Math.round((ev.usage.inputTokens + ev.usage.outputTokens + Math.min(4_000, ev.usage.cacheReadInputTokens)) / pendingErrorsForNextUsage.length)
+        );
+        const perErrUsd = turnUsd / pendingErrorsForNextUsage.length;
+        for (const errItem of pendingErrorsForNextUsage) {
+          failedToolExecutions.push({
+            sessionId: session.sessionId,
+            agent: session.agent,
+            toolName: errItem.toolName,
+            command: errItem.command,
+            filePath: errItem.filePath,
+            errorSnippet: errItem.errorSnippet,
+            wastedTokens: perErrTokens,
+            wastedUsd: perErrUsd,
+          });
+        }
+        if (consecutiveErrorTurns >= 2) {
+          const spinTokens = Math.round(turnTotalInput * 0.5 + ev.usage.outputTokens);
+          allocateWaste('S-06', spinTokens, turnUsd * 0.6, 1);
+        }
+        pendingErrorsForNextUsage = [];
+      } else if (sessionTurnIndex > 40 && turnTotalInput > 100_000) {
+        const degTokens = Math.round((turnTotalInput - 80_000) * 0.25);
+        const degUsd = (degTokens * pricing.cacheRead) / 1_000_000;
+        allocateWaste('S-06', degTokens, degUsd, 1);
+      }
+
+      prevTurnTs = ev.timestampMs ?? prevTurnTs;
+      prevModel = model;
+      prevUsage = ev.usage;
+      prevTurnHad5mEphemeral = ev.usage.ephemeral5mInputTokens > 0 || (turn5mTokens > 0 && ev.usage.ephemeral1hInputTokens === 0);
+      pendingCompactReset = false;
+      pendingHarnessEditFile = undefined;
+    }
+
+    // Handle single-sample Codex session where native used_percent > 0 was reported once
+    if (
+      session.agent === 'codex' &&
+      prevCodexPct !== null &&
+      prevCodexPct > 0 &&
+      session.events.filter((e) => e.codexRateLimitPrimaryPct !== undefined).length === 1
+    ) {
+      codexNativePrimaryUsedPercent += prevCodexPct;
+    }
+
+    // --- Rule S-03: Dead MCP Schema Tax (capped at first-turn net input, 15% discount if ENABLE_TOOL_SEARCH) ---
+    if (
+      session.agent === 'claude' &&
+      sessionTurnIndex > 0 &&
+      rawDeadMcpTokensPerSession > 0 &&
+      firstTurnTotalInputTokens > 0
+    ) {
+      const cappedFirstTurnMcp = Math.min(
+        rawDeadMcpTokensPerSession,
+        Math.floor(firstTurnTotalInputTokens * 0.85)
+      );
+      const discountFactor = anyToolSearchDetected ? 0.15 : 1.0;
+      const effectiveMcpTokensPerTurn = Math.round(cappedFirstTurnMcp * discountFactor);
+      if (effectiveMcpTokensPerTurn > 0) {
+        const pricing = getPricingForModel(prevModel, 'claude');
+        const rawMcpUsd =
+          (effectiveMcpTokensPerTurn * pricing.cacheWrite5m +
+            Math.max(0, sessionTurnIndex - 1) * effectiveMcpTokensPerTurn * pricing.cacheRead) /
+          1_000_000;
+        const remainingSessionBudget = Math.max(0, sessionComputeUsd - sessionWasteUsd);
+        const cappedMcpUsd = Math.min(rawMcpUsd, remainingSessionBudget);
+        if (cappedMcpUsd > 0) {
+          rules['S-03'].wastedApiEqUsd += cappedMcpUsd;
+          rules['S-03'].wastedTokens += effectiveMcpTokensPerTurn * sessionTurnIndex;
+          rules['S-03'].occurrences += deadMcpServers.length;
+          claudeTotalWasteUsd += cappedMcpUsd;
+        }
+      }
+    }
+  }
+
+  // Finalize S-01 counterfactual 1h TTL recommendation
+  s01Detail.netSubagent1hCounterfactualSavingsUsd = Number(
+    (subagent1hSavedGrossUsd - subagent1hExtraWriteCostUsd).toFixed(4)
+  );
+  s01Detail.recommendSubagent1hTtl = s01Detail.netSubagent1hCounterfactualSavingsUsd > 0;
+  if (s01Detail.subagent5mCliffCount > 0) {
+    rules['S-01'].details.push(
+      `Subagent 5m Cliff: ${s01Detail.subagent5mCliffCount} hits ($${s01Detail.subagent5mCliffUsd.toFixed(2)})`
+    );
+  }
+  if (s01Detail.overageApi5mCliffCount > 0) {
+    rules['S-01'].details.push(
+      `Overage-API 5m Cliff: ${s01Detail.overageApi5mCliffCount} hits ($${s01Detail.overageApi5mCliffUsd.toFixed(2)})`
+    );
+  }
+  if (s01Detail.codexCacheBlackholeCount > 0) {
+    rules['S-01'].details.push(
+      `Codex Cache Blackhole: ${s01Detail.codexCacheBlackholeCount} hits ($${s01Detail.codexCacheBlackholeUsd.toFixed(2)})`
+    );
+  }
+  if (s01Detail.recommendSubagent1hTtl) {
+    rules['S-01'].recommendation = `Set "subagentPromptCacheTtl": "1h" (estimated net savings: +$${s01Detail.netSubagent1hCounterfactualSavingsUsd.toFixed(2)} API-eq)`;
+  }
+
+  if (deadMcpServers.length > 0 && rules['S-03'].occurrences > 0) {
+    rules['S-03'].details.push(
+      `Unused MCP servers (0 calls): ${deadMcpServers.map((d) => d.serverKey).join(', ')}${
+        anyToolSearchDetected ? ' [15% ENABLE_TOOL_SEARCH discount applied]' : ''
+      }`
+    );
+  }
+
+  const rawTotalWasteUsd = Object.values(rules).reduce((acc, r) => acc + r.wastedApiEqUsd, 0);
+  const preventableWasteApiEqUsd = Math.min(totalComputeApiEqUsd, rawTotalWasteUsd);
+  const wastePercent =
+    totalComputeApiEqUsd > 0
+      ? Math.min(100, Number(((preventableWasteApiEqUsd / totalComputeApiEqUsd) * 100).toFixed(1)))
+      : 0;
+
+  const headlineMetric = `${wastePercent.toFixed(1)}% of Repo AI Compute Burned on Preventable Waste ($${preventableWasteApiEqUsd.toFixed(2)} API-eq)`;
+
+  const claudePeakObserved5hBlockUsd =
+    claude5hBuckets.size > 0 ? Math.max(...claude5hBuckets.values()) : 0;
+  const claudePeakObservedWeeklyUsd =
+    claudeWeeklyBuckets.size > 0 ? Math.max(...claudeWeeklyBuckets.values()) : 0;
+
+  let claudeQuotaReferenceText: string;
+  if (hide5hBlockMetric) {
+    const weeklyPct =
+      claudePeakObservedWeeklyUsd > 0
+        ? Math.round((claudeTotalWasteUsd / claudePeakObservedWeeklyUsd) * 100)
+        : 0;
+    claudeQuotaReferenceText = `~${weeklyPct}% of your observed weekly peak (Weekly Quota mode — Claude Ultra has no 5h cap)`;
+  } else {
+    const block5hPct =
+      claudePeakObserved5hBlockUsd > 0
+        ? Math.round((claudeTotalWasteUsd / claudePeakObserved5hBlockUsd) * 100)
+        : 0;
+    claudeQuotaReferenceText = `~${block5hPct}% of your observed peak 5h block (est.)`;
+  }
+
+  return {
+    repoRoot,
+    gitCommonDir,
+    plan,
+    quotaPerspective,
+    hide5hBlockMetric,
+    sinceDays,
+    matchedSessionsCount: sessions.length,
+    claudeSessionsCount,
+    codexSessionsCount,
+    totalTurnsCount,
+    totalComputeApiEqUsd: Number(totalComputeApiEqUsd.toFixed(4)),
+    preventableWasteApiEqUsd: Number(preventableWasteApiEqUsd.toFixed(4)),
+    wastePercent,
+    headlineMetric,
+    codexNativePrimaryUsedPercent: Number(codexNativePrimaryUsedPercent.toFixed(2)),
+    claudePeakObserved5hBlockUsd: Number(claudePeakObserved5hBlockUsd.toFixed(4)),
+    claudePeakObservedWeeklyUsd: Number(claudePeakObservedWeeklyUsd.toFixed(4)),
+    claudeQuotaReferenceText,
+    rules,
+    s01Detail,
+    s02MidSessionClaudeMdBusts,
+    s03ToolSearchDiscountApplied: anyToolSearchDetected,
+    s04Detail,
+    failedToolExecutions,
+    readerStats,
+  };
+}

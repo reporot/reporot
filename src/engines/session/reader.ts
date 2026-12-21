@@ -1,0 +1,753 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { doesCwdBelongToRepo, type RepoAttributionTarget } from './worktree.js';
+
+export type AgentKind = 'claude' | 'codex';
+
+export const MAX_FULL_PARSE_LINE_BYTES = 262_144; // 256 KB threshold (v3.2 Spec 2.1.3)
+const HEADER_PROBE_BYTES = 4096;
+const STREAM_CHUNK_BYTES = 65_536;
+const OVERSIZED_HEAD_KEEP_BYTES = 16_384;
+
+export interface ExtractedToolCall {
+  id?: string;
+  name: string;
+  command?: string;
+  filePath?: string;
+}
+
+export interface ExtractedToolResult {
+  toolUseId?: string;
+  toolName?: string;
+  isError: boolean;
+  charLength: number;
+  command?: string;
+  filePath?: string;
+  errorSnippet?: string;
+}
+
+export interface NormalizedTurnUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreationInputTokens: number;
+  cacheReadInputTokens: number;
+  ephemeral5mInputTokens: number;
+  ephemeral1hInputTokens: number;
+  /** Codex cached_input_tokens maps into cacheReadInputTokens as well */
+  codexCachedInputTokens?: number;
+}
+
+export interface NormalizedSessionEvent {
+  lineNumber: number;
+  rawByteLength: number;
+  wasOversized: boolean;
+  type: string;
+  subtype?: string;
+  timestampMs: number | null;
+  sessionId?: string;
+  cwd?: string;
+  model?: string;
+  isSidechain: boolean;
+  isCompactBoundary: boolean;
+  usage: NormalizedTurnUsage | null;
+  codexRateLimitPrimaryPct?: number;
+  codexRateLimitResetsAt?: number;
+  codexWeeklyUsedPct?: number;
+  toolSearchDetected: boolean;
+  midSessionHarnessEdited?: string;
+  toolCalls: ExtractedToolCall[];
+  toolResults: ExtractedToolResult[];
+}
+
+export interface MatchedSessionLog {
+  agent: AgentKind;
+  filePath: string;
+  sessionId: string;
+  cwd: string;
+  isSubagentFile: boolean;
+  mtimeMs: number;
+  events: NormalizedSessionEvent[];
+}
+
+export interface ScanReaderStats {
+  totalFilesDiscovered: number;
+  skippedByMtime: number;
+  skippedByHeaderCwd: number;
+  matchedRepoSessions: number;
+  oversizedLinesStreamed: number;
+  totalBytesStreamed: number;
+}
+
+// Shared reusable buffers across serial session scans to keep RSS flat (<64MB)
+const sharedHeaderBuf = Buffer.allocUnsafe(HEADER_PROBE_BYTES);
+const sharedChunkBuf = Buffer.allocUnsafe(STREAM_CHUNK_BYTES);
+
+/**
+ * Recursively discover `.jsonl` files under a session root directory, skipping symlinks.
+ */
+export async function discoverJsonlFiles(rootDir: string): Promise<string[]> {
+  const results: string[] = [];
+  let rootStat: fs.Stats;
+  try {
+    rootStat = await fs.promises.lstat(rootDir);
+  } catch {
+    return results;
+  }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return results;
+
+  const stack = [rootDir];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+        results.push(full);
+      }
+    }
+  }
+  results.sort();
+  return results;
+}
+
+/**
+ * Extract `cwd` from up to the first 4096 bytes of a JSONL session file.
+ */
+export function extractCwdFromHeaderChunk(buf: Buffer, bytesRead: number): string | null {
+  if (bytesRead <= 0) return null;
+  const text = buf.subarray(0, bytesRead).toString('utf8');
+  const nlIdx = text.indexOf('\n');
+  if (nlIdx > 0) {
+    const firstLine = text.slice(0, nlIdx).trim();
+    if (firstLine.startsWith('{')) {
+      try {
+        const obj = JSON.parse(firstLine) as Record<string, unknown>;
+        const direct = typeof obj.cwd === 'string' ? obj.cwd : null;
+        if (direct) return direct;
+        const payload = obj.payload as Record<string, unknown> | undefined;
+        if (payload && typeof payload.cwd === 'string') return payload.cwd;
+      } catch {
+        // fall through to regex probe
+      }
+    }
+  }
+
+  // Regex fallback across first 4KB (handles multiple early metadata lines or >4KB first line)
+  const m = /"cwd"\s*:\s*"((?:\\.|[^"\\])*)"/.exec(text);
+  if (!m) return null;
+  try {
+    return JSON.parse(`"${m[1]}"`) as string;
+  } catch {
+    return m[1];
+  }
+}
+
+function parseTimestampMs(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw < 1e12 ? raw * 1000 : raw;
+  }
+  if (typeof raw === 'string' && raw.length > 0) {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) return parsed;
+    const asNum = Number(raw);
+    if (Number.isFinite(asNum)) return asNum < 1e12 ? asNum * 1000 : asNum;
+  }
+  return null;
+}
+
+function asNonNegInt(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+
+function extractUsageObject(
+  u: Record<string, unknown> | undefined | null,
+  agent: AgentKind
+): NormalizedTurnUsage | null {
+  if (!u || typeof u !== 'object') return null;
+
+  if (agent === 'codex' || 'cached_input_tokens' in u) {
+    const totalInput = asNonNegInt(u.input_tokens);
+    const cached = asNonNegInt(u.cached_input_tokens);
+    const uncachedInput = totalInput >= cached ? totalInput - cached : totalInput;
+    const output = asNonNegInt(u.output_tokens);
+    if (totalInput === 0 && cached === 0 && output === 0) return null;
+    return {
+      inputTokens: uncachedInput,
+      outputTokens: output,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: cached,
+      ephemeral5mInputTokens: 0,
+      ephemeral1hInputTokens: 0,
+      codexCachedInputTokens: cached,
+    };
+  }
+
+  const inputTokens = asNonNegInt(u.input_tokens);
+  const outputTokens = asNonNegInt(u.output_tokens);
+  const cacheCreationObj = u.cache_creation as Record<string, unknown> | undefined;
+  const eph5m =
+    asNonNegInt(u.ephemeral_5m_input_tokens) ||
+    asNonNegInt(cacheCreationObj?.ephemeral_5m_input_tokens);
+  const eph1h =
+    asNonNegInt(u.ephemeral_1h_input_tokens) ||
+    asNonNegInt(cacheCreationObj?.ephemeral_1h_input_tokens);
+  const rawCacheCreate = asNonNegInt(u.cache_creation_input_tokens) || eph5m + eph1h;
+  const cacheRead = asNonNegInt(u.cache_read_input_tokens);
+
+  if (inputTokens === 0 && outputTokens === 0 && rawCacheCreate === 0 && cacheRead === 0) {
+    return null;
+  }
+
+  return {
+    inputTokens,
+    outputTokens,
+    cacheCreationInputTokens: rawCacheCreate,
+    cacheReadInputTokens: cacheRead,
+    ephemeral5mInputTokens: eph5m,
+    ephemeral1hInputTokens: eph1h,
+  };
+}
+
+const HARNESS_EDIT_RE = /(?:^|[\\/])(CLAUDE\.md|AGENTS\.md|\.cursor[\\/]rules[\\/][^\\/]+|\.github[\\/]copilot-instructions\.md)$/i;
+
+function normalizeParsedEvent(
+  obj: Record<string, unknown>,
+  agent: AgentKind,
+  lineNumber: number,
+  rawByteLength: number,
+  isSubagentFile: boolean
+): NormalizedSessionEvent {
+  const type = typeof obj.type === 'string' ? obj.type : 'unknown';
+  const subtype = typeof obj.subtype === 'string' ? obj.subtype : undefined;
+  const timestampMs = parseTimestampMs(obj.timestamp ?? obj.ts ?? obj.created_at);
+  const payload = (obj.payload && typeof obj.payload === 'object' ? obj.payload : undefined) as
+    | Record<string, unknown>
+    | undefined;
+  const message = (obj.message && typeof obj.message === 'object' ? obj.message : undefined) as
+    | Record<string, unknown>
+    | undefined;
+
+  const sessionId =
+    (typeof obj.sessionId === 'string' && obj.sessionId) ||
+    (typeof obj.session_id === 'string' && obj.session_id) ||
+    (typeof payload?.id === 'string' && payload.id) ||
+    undefined;
+
+  const cwd =
+    (typeof obj.cwd === 'string' && obj.cwd) ||
+    (typeof payload?.cwd === 'string' && payload.cwd) ||
+    undefined;
+
+  const model =
+    (typeof message?.model === 'string' && message.model) ||
+    (typeof obj.model === 'string' && obj.model) ||
+    (typeof payload?.model === 'string' && payload.model) ||
+    undefined;
+
+  const isSidechain =
+    isSubagentFile ||
+    obj.isSidechain === true ||
+    (typeof obj.agentId === 'string' && obj.agentId.length > 0) ||
+    obj.parentToolUseID !== undefined;
+
+  // Detect /compact boundary
+  let isCompactBoundary =
+    subtype === 'compact_boundary' ||
+    obj.isCompactSummary === true ||
+    type === 'compact' ||
+    payload?.type === 'compacted';
+
+  // Extract usage across Claude & Codex shapes
+  let usageObj: Record<string, unknown> | undefined;
+  if (message?.usage && typeof message.usage === 'object') {
+    usageObj = message.usage as Record<string, unknown>;
+  } else if (obj.usage && typeof obj.usage === 'object') {
+    usageObj = obj.usage as Record<string, unknown>;
+  } else if (payload?.type === 'token_count' || payload?.info) {
+    const info = payload.info as Record<string, unknown> | undefined;
+    if (info?.last_token_usage && typeof info.last_token_usage === 'object') {
+      usageObj = info.last_token_usage as Record<string, unknown>;
+    } else if (payload.usage && typeof payload.usage === 'object') {
+      usageObj = payload.usage as Record<string, unknown>;
+    }
+  }
+  const usage = extractUsageObject(usageObj, agent);
+
+  // Extract Codex native rate_limits.primary.used_percent
+  let codexRateLimitPrimaryPct: number | undefined;
+  let codexRateLimitResetsAt: number | undefined;
+  let codexWeeklyUsedPct: number | undefined;
+  const rl = ((payload?.rate_limits ?? obj.rate_limits) as Record<string, unknown> | undefined);
+  if (rl && typeof rl === 'object') {
+    const primary = rl.primary as Record<string, unknown> | undefined;
+    const secondary = rl.secondary as Record<string, unknown> | undefined;
+    if (primary && typeof primary.used_percent === 'number' && Number.isFinite(primary.used_percent)) {
+      codexRateLimitPrimaryPct = primary.used_percent;
+      if (typeof primary.resets_at === 'number') codexRateLimitResetsAt = primary.resets_at;
+    }
+    if (secondary && typeof secondary.used_percent === 'number' && Number.isFinite(secondary.used_percent)) {
+      codexWeeklyUsedPct = secondary.used_percent;
+    }
+  }
+
+  const toolCalls: ExtractedToolCall[] = [];
+  const toolResults: ExtractedToolResult[] = [];
+  let toolSearchDetected = false;
+  let midSessionHarnessEdited: string | undefined;
+
+  // Inspect Claude message.content
+  const content = message?.content ?? obj.content;
+  if (typeof content === 'string') {
+    if (content.trim().startsWith('/compact') || content.includes('<command-name>/compact</command-name>')) {
+      isCompactBoundary = true;
+    }
+  } else if (Array.isArray(content)) {
+    for (const block of content) {
+      if (!block || typeof block !== 'object') continue;
+      const b = block as Record<string, unknown>;
+      const bType = typeof b.type === 'string' ? b.type : '';
+      if (bType === 'text' && typeof b.text === 'string') {
+        if (b.text.trim().startsWith('/compact') || b.text.includes('<command-name>/compact</command-name>')) {
+          isCompactBoundary = true;
+        }
+      } else if (bType === 'tool_use') {
+        const name = typeof b.name === 'string' ? b.name : 'unknown';
+        if (name === 'ToolSearch' || name === 'tool_search' || name.includes('tool_search')) {
+          toolSearchDetected = true;
+        }
+        const input = (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown>;
+        const command = typeof input.command === 'string' ? input.command : undefined;
+        const filePath =
+          (typeof input.file_path === 'string' && input.file_path) ||
+          (typeof input.path === 'string' && input.path) ||
+          undefined;
+        if (
+          filePath &&
+          /^(Edit|MultiEdit|Write|NotebookEdit|write_file|edit_file)$/i.test(name) &&
+          HARNESS_EDIT_RE.test(filePath)
+        ) {
+          midSessionHarnessEdited = filePath;
+        }
+        toolCalls.push({
+          id: typeof b.id === 'string' ? b.id : undefined,
+          name,
+          command,
+          filePath,
+        });
+      } else if (bType === 'tool_result') {
+        const isError = b.is_error === true;
+        let textLen = 0;
+        let snippet = '';
+        if (typeof b.content === 'string') {
+          textLen = b.content.length;
+          if (isError) snippet = b.content.slice(0, 240);
+        } else if (Array.isArray(b.content)) {
+          for (const sub of b.content) {
+            if (sub && typeof sub === 'object') {
+              const s = sub as Record<string, unknown>;
+              if (typeof s.text === 'string') {
+                textLen += s.text.length;
+                if (isError && !snippet) snippet = s.text.slice(0, 240);
+              } else if (typeof s.data === 'string') {
+                textLen += s.data.length;
+              }
+            }
+          }
+        }
+        toolResults.push({
+          toolUseId: typeof b.tool_use_id === 'string' ? b.tool_use_id : undefined,
+          toolName: typeof b.tool_name === 'string' ? b.tool_name : undefined,
+          isError,
+          charLength: textLen,
+          errorSnippet: snippet || undefined,
+        });
+      }
+    }
+  }
+
+  // Inspect Codex response_item function_call / function_call_output
+  if (payload && typeof payload.type === 'string') {
+    const pType = payload.type;
+    if (pType === 'function_call' || pType === 'custom_tool_call') {
+      const name = typeof payload.name === 'string' ? payload.name : 'codex_tool';
+      let command: string | undefined;
+      let filePath: string | undefined;
+      if (typeof payload.arguments === 'string') {
+        try {
+          const args = JSON.parse(payload.arguments) as Record<string, unknown>;
+          if (typeof args.command === 'string') command = args.command;
+          else if (Array.isArray(args.cmd)) command = args.cmd.join(' ');
+          if (typeof args.path === 'string') filePath = args.path;
+          else if (typeof args.file_path === 'string') filePath = args.file_path;
+        } catch {
+          // ignore
+        }
+      }
+      toolCalls.push({
+        id: typeof payload.call_id === 'string' ? payload.call_id : undefined,
+        name,
+        command,
+        filePath,
+      });
+    } else if (pType === 'function_call_output' || pType === 'custom_tool_call_output') {
+      const outStr = typeof payload.output === 'string' ? payload.output : '';
+      const isError =
+        payload.is_error === true ||
+        /"exit_code"\s*:\s*[1-9]\d*/.test(outStr.slice(0, 300)) ||
+        /^Exit code:\s*[1-9]\d*/m.test(outStr.slice(0, 300));
+      toolResults.push({
+        toolUseId: typeof payload.call_id === 'string' ? payload.call_id : undefined,
+        isError,
+        charLength: outStr.length,
+        errorSnippet: isError ? outStr.slice(0, 240) : undefined,
+      });
+    }
+  }
+
+  return {
+    lineNumber,
+    rawByteLength,
+    wasOversized: false,
+    type,
+    subtype,
+    timestampMs,
+    sessionId,
+    cwd,
+    model,
+    isSidechain,
+    isCompactBoundary,
+    usage,
+    codexRateLimitPrimaryPct,
+    codexRateLimitResetsAt,
+    codexWeeklyUsedPct,
+    toolSearchDetected,
+    midSessionHarnessEdited,
+    toolCalls,
+    toolResults,
+  };
+}
+
+interface OversizedAccumulator {
+  headText: string;
+  rollingTail: string;
+  byteLength: number;
+  foundFields: {
+    type?: string;
+    timestamp?: string;
+    model?: string;
+    isSidechain?: boolean;
+    isError?: boolean;
+    inputTokens?: number;
+    outputTokens?: number;
+    cacheCreationInputTokens?: number;
+    cacheReadInputTokens?: number;
+    cachedInputTokens?: number;
+    ephemeral5mInputTokens?: number;
+    ephemeral1hInputTokens?: number;
+    usedPercent?: number;
+  };
+}
+
+function scanOversizedSlice(windowText: string, acc: OversizedAccumulator): void {
+  const f = acc.foundFields;
+  if (!f.type) {
+    const m = /"type"\s*:\s*"([^"]+)"/.exec(windowText);
+    if (m) f.type = m[1];
+  }
+  if (!f.timestamp) {
+    const m = /"timestamp"\s*:\s*"([^"]+)"/.exec(windowText);
+    if (m) f.timestamp = m[1];
+  }
+  if (!f.model) {
+    const m = /"model"\s*:\s*"([^"]+)"/.exec(windowText);
+    if (m) f.model = m[1];
+  }
+  if (!f.isSidechain && /"isSidechain"\s*:\s*true/.test(windowText)) {
+    f.isSidechain = true;
+  }
+  if (!f.isError && /"is_error"\s*:\s*true/.test(windowText)) {
+    f.isError = true;
+  }
+
+  const numField = (key: string): number | undefined => {
+    const re = new RegExp(`"${key}"\\s*:\\s*(\\d+)`);
+    const m = re.exec(windowText);
+    return m ? Number(m[1]) : undefined;
+  };
+
+  f.inputTokens ??= numField('input_tokens');
+  f.outputTokens ??= numField('output_tokens');
+  f.cacheCreationInputTokens ??= numField('cache_creation_input_tokens');
+  f.cacheReadInputTokens ??= numField('cache_read_input_tokens');
+  f.cachedInputTokens ??= numField('cached_input_tokens');
+  f.ephemeral5mInputTokens ??= numField('ephemeral_5m_input_tokens');
+  f.ephemeral1hInputTokens ??= numField('ephemeral_1h_input_tokens');
+
+  if (f.usedPercent === undefined) {
+    const m = /"used_percent"\s*:\s*([0-9]+(?:\.[0-9]+)?)/.exec(windowText);
+    if (m) f.usedPercent = Number(m[1]);
+  }
+}
+
+function finalizeOversizedEvent(
+  acc: OversizedAccumulator,
+  agent: AgentKind,
+  lineNumber: number,
+  isSubagentFile: boolean
+): NormalizedSessionEvent {
+  scanOversizedSlice(acc.headText, acc);
+  scanOversizedSlice(acc.rollingTail, acc);
+
+  const f = acc.foundFields;
+  let usage: NormalizedTurnUsage | null = null;
+  if (
+    f.inputTokens !== undefined ||
+    f.outputTokens !== undefined ||
+    f.cacheCreationInputTokens !== undefined ||
+    f.cacheReadInputTokens !== undefined ||
+    f.cachedInputTokens !== undefined ||
+    f.ephemeral5mInputTokens !== undefined
+  ) {
+    if (agent === 'codex' || f.cachedInputTokens !== undefined) {
+      const totalIn = f.inputTokens ?? 0;
+      const cached = f.cachedInputTokens ?? 0;
+      usage = {
+        inputTokens: totalIn >= cached ? totalIn - cached : totalIn,
+        outputTokens: f.outputTokens ?? 0,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: cached,
+        ephemeral5mInputTokens: 0,
+        ephemeral1hInputTokens: 0,
+        codexCachedInputTokens: cached,
+      };
+    } else {
+      const e5 = f.ephemeral5mInputTokens ?? 0;
+      const e1 = f.ephemeral1hInputTokens ?? 0;
+      usage = {
+        inputTokens: f.inputTokens ?? 0,
+        outputTokens: f.outputTokens ?? 0,
+        cacheCreationInputTokens: f.cacheCreationInputTokens ?? e5 + e1,
+        cacheReadInputTokens: f.cacheReadInputTokens ?? 0,
+        ephemeral5mInputTokens: e5,
+        ephemeral1hInputTokens: e1,
+      };
+    }
+  }
+
+  // Approximate content payload bytes by subtracting metadata wrapper (~512B)
+  const payloadChars = Math.max(12_001, acc.byteLength - 512);
+
+  return {
+    lineNumber,
+    rawByteLength: acc.byteLength,
+    wasOversized: true,
+    type: f.type ?? 'user',
+    timestampMs: parseTimestampMs(f.timestamp),
+    model: f.model,
+    isSidechain: Boolean(isSubagentFile || f.isSidechain),
+    isCompactBoundary: false,
+    usage,
+    codexRateLimitPrimaryPct: f.usedPercent,
+    toolSearchDetected: false,
+    toolCalls: [],
+    toolResults: [
+      {
+        isError: Boolean(f.isError),
+        charLength: payloadChars,
+      },
+    ],
+  };
+}
+
+/**
+ * 3-Stage Streaming Anti-OOM JSONL Session Reader (v3.2 Spec 2.1.3):
+ * - Step 1: `fs.stat` filters out files with `mtimeMs < sinceCutoffMs`
+ * - Step 2: `fs.open` reads ONLY first 4096 bytes, extracts `cwd`, checks `doesCwdBelongToRepo`
+ *   with zero subprocesses, and IMMEDIATELY closes `fd` if non-matching!
+ * - Step 3: Streams matching logs in 64KB chunks; lines `> 262,144` bytes (256KB) bypass full
+ *   `JSON.parse` via lightweight `O(N)` sliding window extractor so Peak RSS stays `< 64MB`!
+ */
+export async function readRepoSessionsStreaming(params: {
+  files: Array<{ agent: AgentKind; filePath: string }>;
+  target: RepoAttributionTarget;
+  sinceCutoffMs: number;
+}): Promise<{ sessions: MatchedSessionLog[]; stats: ScanReaderStats }> {
+  const sessions: MatchedSessionLog[] = [];
+  const stats: ScanReaderStats = {
+    totalFilesDiscovered: params.files.length,
+    skippedByMtime: 0,
+    skippedByHeaderCwd: 0,
+    matchedRepoSessions: 0,
+    oversizedLinesStreamed: 0,
+    totalBytesStreamed: 0,
+  };
+
+  for (const item of params.files) {
+    let st: fs.Stats;
+    try {
+      st = await fs.promises.lstat(item.filePath);
+    } catch {
+      continue;
+    }
+    if (st.isSymbolicLink() || !st.isFile()) continue;
+
+    // Step 1: mtime cutoff filter
+    if (st.mtimeMs < params.sinceCutoffMs) {
+      stats.skippedByMtime++;
+      continue;
+    }
+
+    const fd = await fs.promises.open(item.filePath, 'r');
+    try {
+      // Step 2: Read ONLY first 4096 bytes to verify repo ownership
+      const { bytesRead: headerBytes } = await fd.read(sharedHeaderBuf, 0, HEADER_PROBE_BYTES, 0);
+      const headerCwd = extractCwdFromHeaderChunk(sharedHeaderBuf, headerBytes);
+      if (!doesCwdBelongToRepo(headerCwd, params.target)) {
+        stats.skippedByHeaderCwd++;
+        continue;
+      }
+
+      stats.matchedRepoSessions++;
+      const isSubagentFile =
+        /[\\/]subagents[\\/]/i.test(item.filePath) ||
+        /^agent-/i.test(path.basename(item.filePath));
+      const events: NormalizedSessionEvent[] = [];
+
+      // Step 3: Serial chunked streaming line scanner from byte 0
+      let fileOffset = 0;
+      let lineNumber = 0;
+      let pendingParts: Buffer[] = [];
+      let pendingBytes = 0;
+      let oversized: OversizedAccumulator | null = null;
+
+      const flushNormalLine = (lineBuf: Buffer) => {
+        lineNumber++;
+        if (lineBuf.length === 0) return;
+        const end = lineBuf[lineBuf.length - 1] === 0x0d ? lineBuf.length - 1 : lineBuf.length;
+        if (end <= 0) return;
+        const str = lineBuf.toString('utf8', 0, end).trim();
+        if (!str.startsWith('{')) return;
+        try {
+          const obj = JSON.parse(str) as Record<string, unknown>;
+          events.push(normalizeParsedEvent(obj, item.agent, lineNumber, end, isSubagentFile));
+        } catch {
+          // Malformed JSON line -> skip safely
+        }
+      };
+
+      const promoteToOversized = (extraSlice: Buffer) => {
+        if (!oversized) {
+          const headBuf = Buffer.concat(pendingParts);
+          const headStr = headBuf
+            .subarray(0, Math.min(headBuf.length, OVERSIZED_HEAD_KEEP_BYTES))
+            .toString('utf8');
+          const tailStart = Math.max(0, headBuf.length - 512);
+          oversized = {
+            headText: headStr,
+            rollingTail: headBuf.subarray(tailStart).toString('latin1'),
+            byteLength: pendingBytes,
+            foundFields: {},
+          };
+          scanOversizedSlice(headBuf.toString('latin1'), oversized);
+          pendingParts = [];
+          pendingBytes = 0;
+        }
+        if (extraSlice.length > 0) {
+          oversized.byteLength += extraSlice.length;
+          const sliceStr = extraSlice.toString('latin1');
+          const combinedWindow = oversized.rollingTail + sliceStr;
+          scanOversizedSlice(combinedWindow, oversized);
+          oversized.rollingTail = combinedWindow.slice(-512);
+        }
+      };
+
+      while (true) {
+        const { bytesRead } = await fd.read(sharedChunkBuf, 0, STREAM_CHUNK_BYTES, fileOffset);
+        if (bytesRead <= 0) break;
+        fileOffset += bytesRead;
+        stats.totalBytesStreamed += bytesRead;
+
+        let cursor = 0;
+        while (cursor < bytesRead) {
+          const nlPos = sharedChunkBuf.indexOf(0x0a, cursor);
+          const hasNewline = nlPos !== -1 && nlPos < bytesRead;
+          const segEnd = hasNewline ? nlPos : bytesRead;
+          const segLen = segEnd - cursor;
+
+          if (oversized) {
+            if (segLen > 0) {
+              promoteToOversized(sharedChunkBuf.subarray(cursor, segEnd));
+            }
+            if (hasNewline) {
+              lineNumber++;
+              stats.oversizedLinesStreamed++;
+              events.push(finalizeOversizedEvent(oversized, item.agent, lineNumber, isSubagentFile));
+              oversized = null;
+            }
+          } else if (pendingBytes + segLen > MAX_FULL_PARSE_LINE_BYTES) {
+            promoteToOversized(sharedChunkBuf.subarray(cursor, segEnd));
+            if (hasNewline && oversized) {
+              lineNumber++;
+              stats.oversizedLinesStreamed++;
+              events.push(finalizeOversizedEvent(oversized, item.agent, lineNumber, isSubagentFile));
+              oversized = null;
+            }
+          } else {
+            if (hasNewline) {
+              if (pendingBytes === 0) {
+                flushNormalLine(sharedChunkBuf.subarray(cursor, segEnd));
+              } else {
+                if (segLen > 0) {
+                  pendingParts.push(Buffer.from(sharedChunkBuf.subarray(cursor, segEnd)));
+                }
+                const full = Buffer.concat(pendingParts);
+                pendingParts = [];
+                pendingBytes = 0;
+                flushNormalLine(full);
+              }
+            } else if (segLen > 0) {
+              pendingParts.push(Buffer.from(sharedChunkBuf.subarray(cursor, segEnd)));
+              pendingBytes += segLen;
+            }
+          }
+
+          cursor = hasNewline ? nlPos + 1 : bytesRead;
+        }
+      }
+
+      // Handle trailing final line without newline
+      if (oversized) {
+        lineNumber++;
+        stats.oversizedLinesStreamed++;
+        events.push(finalizeOversizedEvent(oversized, item.agent, lineNumber, isSubagentFile));
+      } else if (pendingBytes > 0) {
+        flushNormalLine(Buffer.concat(pendingParts));
+      }
+
+      const detectedSessionId =
+        events.find((e) => e.sessionId)?.sessionId ?? path.basename(item.filePath, '.jsonl');
+
+      sessions.push({
+        agent: item.agent,
+        filePath: item.filePath,
+        sessionId: detectedSessionId,
+        cwd: headerCwd!,
+        isSubagentFile,
+        mtimeMs: st.mtimeMs,
+        events,
+      });
+    } finally {
+      await fd.close();
+    }
+  }
+
+  return { sessions, stats };
+}
