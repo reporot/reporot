@@ -385,6 +385,13 @@ h3 {
   gap: 1.25rem;
 }
 
+.grid-3 > *,
+.grid-2 > *,
+.card,
+.code-box {
+  min-width: 0;
+}
+
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -798,22 +805,102 @@ details.card[open] > summary {
 
 @media (max-width: 920px) {
   .grid-3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 720px) {
   .grid-2 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .hero {
-    padding: 3rem 0 2.5rem;
+    padding: 2.5rem 0 2.1rem;
+  }
+
+  .section {
+    padding: 2.6rem 0;
   }
 
   .nav-inner {
+    min-height: 54px;
+    padding: 0.45rem 0;
+    gap: 0.5rem 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .nav-links {
+    gap: 0.55rem 0.85rem;
+    font-size: 0.84rem;
+  }
+
+  .nav-cta {
+    padding: 0.34rem 0.68rem;
+    font-size: 0.8rem;
+  }
+
+  /* Prevent iOS Safari forced viewport zoom on form input tap (<16px triggers zoom) */
+  input[type="text"],
+  input[type="email"],
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .container {
+    padding: 0 1rem;
+  }
+
+  h1 {
+    font-size: 1.78rem;
+    line-height: 1.2;
+  }
+
+  .lead {
+    font-size: 0.98rem;
+    margin-bottom: 1.35rem;
+  }
+
+  .eyebrow {
+    font-size: 0.72rem;
+    padding: 0.24rem 0.65rem;
+    white-space: normal;
+  }
+
+  .hero-actions {
     flex-direction: column;
-    align-items: flex-start;
-    padding: 0.75rem 0;
+    align-items: stretch;
+    gap: 0.65rem;
+  }
+
+  .hero-actions .btn,
+  .card-footer .btn,
+  .input-row .btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  .card {
+    padding: 1.15rem;
+  }
+
+  .terminal-body,
+  pre {
+    font-size: 0.78rem;
+    padding: 0.85rem 0.9rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .code-box-head {
+    flex-wrap: wrap;
+    padding: 0.5rem 0.8rem;
+    font-size: 0.75rem;
+  }
+
+  th,
+  td {
+    padding: 0.68rem 0.75rem;
+    font-size: 0.84rem;
   }
 }

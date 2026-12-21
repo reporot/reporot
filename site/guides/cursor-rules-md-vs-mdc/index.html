@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why Cursor Silently Ignores .md Files in .cursor/rules/ (Fix &amp; .mdc Migration) — RepoRot</title>
+  <meta name="description" content="Cursor only loads .mdc files with closed YAML frontmatter inside .cursor/rules/. Plain .md files sit in Git doing nothing with zero warning. Detect and migrate them offline with npx reporot.">
+  <link rel="canonical" href="https://reporot.com/guides/cursor-rules-md-vs-mdc">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141a24' stroke='%2338d996' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2338d996' font-family='monospace' font-weight='700' font-size='14'%3ERR%3C/text%3E%3C/svg%3E">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://reporot.com/guides/cursor-rules-md-vs-mdc">
+  <meta property="og:title" content="Why Cursor Silently Ignores .md Files in .cursor/rules/ (And How to Fix It)">
+  <meta property="og:description" content="Detect silent .cursor/rules/*.md traps, unclosed frontmatter, and CLAUDE.md / AGENTS.md conflicts offline with 0 dependencies.">
+  <meta property="og:image" content="https://reporot.com/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Why Cursor Silently Ignores .md Files in .cursor/rules/ (Fix & .mdc Migration)",
+    "url": "https://reporot.com/guides/cursor-rules-md-vs-mdc",
+    "author": { "@type": "Organization", "name": "RepoRot", "url": "https://reporot.com" },
+    "datePublished": "2026-12-21"
+  }
+  </script>
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">RR</span>
+        <span>RepoRot</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="/">Home</a>
+        <a href="/#tiers">Pricing</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="nav-cta" href="/portal">License Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="prose">
+    <div class="container container-narrow">
+      <span class="badge badge-accent">Engineering Troubleshooting Guide · Rule D-10 &amp; D-11</span>
+      <h1>Why Cursor Silently Ignores <code>.md</code> Files in <code>.cursor/rules/</code></h1>
+      <div class="meta-line">Updated December 21, 2026 · 0-Dependency Offline Fix via <code>npx reporot</code></div>
+
+      <p>
+        When migrating from legacy root <code>.cursorrules</code> to directory-scoped project rules in <code>.cursor/rules/</code>, one of the most common silent failures in mixed-agent repositories is dropping standard Markdown files (<code>.cursor/rules/testing.md</code>) into the folder.
+      </p>
+
+      <h2>The Three Silent Failure Modes in <code>.cursor/rules/</code></h2>
+      <ol>
+        <li>
+          <strong>Plain <code>.md</code> Extension Instead of <code>.mdc</code>:</strong> Cursor's project rule loader expects <code>.mdc</code> files inside <code>.cursor/rules/</code>. A plain <code>.md</code> file sits cleanly in your file tree and Git history while contributing <strong>zero instructions</strong> to Agent mode—with no UI warning.
+        </li>
+        <li>
+          <strong>Unclosed or Malformed YAML Frontmatter:</strong> If an <code>.mdc</code> file starts with <code>---</code> (`description`, `globs`, `alwaysApply`) without a matching closing <code>---</code> delimiter, rule parsing fails silently or swallows the body text.
+        </li>
+        <li>
+          <strong><code>alwaysApply: true</code> Token Tax + Cross-Tool Conflicts:</strong> Every <code>alwaysApply: true</code> rule injects its entire body on every turn alongside root <code>AGENTS.md</code>. Worse, in teams mixing Cursor with Claude Code or Codex, an older <code>.cursor/rules/ci.mdc</code> often mandates <code>yarn</code> while <code>CLAUDE.md</code> or <code>AGENTS.md</code> was updated to mandate <code>pnpm</code>.
+        </li>
+      </ol>
+
+      <h2>Detect &amp; Migrate Safely Offline (0 Dependencies, 0 LLM Tokens)</h2>
+      <p>
+        <a href="https://github.com/reporot/reporot">RepoRot</a> (MIT, <code>"dependencies": {}</code>) checks all three traps locally in milliseconds—alongside dead <code>package.json</code> scripts, <code>git mv</code> renamed paths, and 200-commit deleted code symbols:
+      </p>
+
+      <pre><code># 1. Audit .cursor/rules, CLAUDE.md, AGENTS.md, and repo docs offline
+npx reporot docs .
+
+# 2. Preview safe .md -> .mdc migration patches (with valid YAML frontmatter) + git-mv path fixes
+npx reporot fix . --dry-run
+
+# 3. Apply fixes with automatic .bak backups
+npx reporot fix . --apply</code></pre>
+
+      <div class="callout callout-ok" style="margin-top: 1.5rem;">
+        <strong>Lock team contracts on every Pull Request:</strong> Local checks catch missing files; <a href="/#tiers"><code>@reporot/pro</code></a> blocks PRs in <code>&lt;80ms</code> offline whenever someone changes TypeScript/Python/Go/Rust exported signatures, renames env vars, or drops Prisma/Zod/OpenAPI/SQL fields while leaving your AI rules stale.
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/guides/claude-code-5-minute-cache-cliff">5m Cache Cliff Guide</a>
+        <a href="/guides/prevent-stale-claude-md-agents-md">PR Contract Drift Guide</a>
+        <a href="/portal">Portal</a>
+        <a href="/terms">Terms</a>
+      </div>
+      <div class="watermark">npx reporot · reporot.com</div>
+    </div>
+  </footer>
+</body>
+</html>

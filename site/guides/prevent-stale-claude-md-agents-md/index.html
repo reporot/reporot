@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to Stop CLAUDE.md &amp; AGENTS.md From Rotting in Team Pull Requests — RepoRot</title>
+  <meta name="description" content="Sync tools copy stale rules faster, and cloud LLM PR reviewers drown teams in noisy comments. Block breaking signature, env var, route, and schema drift deterministically offline in <80ms.">
+  <link rel="canonical" href="https://reporot.com/guides/prevent-stale-claude-md-agents-md">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141a24' stroke='%2338d996' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2338d996' font-family='monospace' font-weight='700' font-size='14'%3ERR%3C/text%3E%3C/svg%3E">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://reporot.com/guides/prevent-stale-claude-md-agents-md">
+  <meta property="og:title" content="How to Stop CLAUDE.md &amp; AGENTS.md From Rotting in Team Pull Requests">
+  <meta property="og:description" content="Deterministic 4-language PR contract gate (<80ms, 0 LLM tokens, 0 code egress) for TypeScript, Python, Go, Rust, and SQL/Prisma/Zod/OpenAPI.">
+  <meta property="og:image" content="https://reporot.com/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "How to Stop CLAUDE.md & AGENTS.md From Rotting in Team Pull Requests",
+    "url": "https://reporot.com/guides/prevent-stale-claude-md-agents-md",
+    "author": { "@type": "Organization", "name": "RepoRot", "url": "https://reporot.com" },
+    "datePublished": "2026-12-21"
+  }
+  </script>
+  <link rel="stylesheet" href="../../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">RR</span>
+        <span>RepoRot</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="/">Home</a>
+        <a href="/#tiers">Pricing</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="nav-cta" href="/portal">License Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="prose">
+    <div class="container container-narrow">
+      <span class="badge badge-accent">CI Architecture Guide · Contract Ratchet C-01..C-04</span>
+      <h1>Stopping <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> Drift in Team Pull Requests</h1>
+      <div class="meta-line">Updated December 21, 2026 · Deterministic Static Lexers vs. Cloud LLM Reviewers</div>
+
+      <p>
+        Standardizing on <code>AGENTS.md</code> or using multi-file sync generators solves <em>filename</em> fragmentation, not <em>content rot</em>. Recent repository audits show <strong>10–84%</strong> of symbol references in AI instruction files are stale, and bloated context files increase agent token costs by <strong>&gt;20%</strong> (<code>arXiv:2602.11988</code>).
+      </p>
+
+      <h2>Why Existence Linters and Cloud LLM Reviewers Fall Short</h2>
+      <ul>
+        <li>
+          <strong>Existence checks miss in-place contract breaks:</strong> A file still exists when a PR adds a required 3rd argument to an exported function, renames <code>STRIPE_KEY</code> to <code>BILLING_KEY</code>, removes a CLI flag, or runs <code>ALTER TABLE DROP COLUMN</code>—yet <code>CLAUDE.md</code> now teaches every future agent session a broken contract.
+        </li>
+        <li>
+          <strong>Probabilistic LLM PR bots cannot act as hard <code>exit 1</code> gates:</strong> Sending private diffs to cloud LLM reviewers costs <code>$24–$90/seat/month</code>, requires InfoSec code-egress approval, and produces non-deterministic comment noise.
+        </li>
+      </ul>
+
+      <h2>Two-Layer Deterministic Ratchet (<code>npx reporot init-ci</code>)</h2>
+      <ol>
+        <li>
+          <strong>Freeze legacy debt once (MIT · Free):</strong> Run <code>npx reporot init-ci</code> locally to snapshot existing static findings into a line-number-independent <code>.reporot-baseline.json</code> and scaffold <code>.github/workflows/reporot.yml</code>.
+        </li>
+        <li>
+          <strong>Block new breaking contract drift offline (<code>@reporot/pro</code>):</strong> On every PR, <code>reporot/reporot-action@v1</code> diffs base vs. head declarations in <code>&lt;80ms</code> directly on your GitHub runner (0 code egress, offline Ed25519 verification):
+          <ul>
+            <li><strong><code>C-01</code>:</strong> Public export parameter/arity breaks across TypeScript/JS, Python, Go, and Rust.</li>
+            <li><strong><code>C-02</code>:</strong> Removed or renamed <code>SCREAMING_SNAKE_CASE</code> env vars still taught in docs.</li>
+            <li><strong><code>C-03</code>:</strong> Removed CLI <code>--long-flags</code> and static HTTP routes.</li>
+            <li><strong><code>C-04</code>:</strong> Dropped Prisma, OpenAPI, Zod, and SQL (<code>CREATE</code> / <code>ALTER TABLE</code>) fields.</li>
+          </ul>
+        </li>
+      </ol>
+
+      <pre><code># Bootstrap baseline ratchet + GitHub Actions workflow in 10 seconds
+npx reporot init-ci</code></pre>
+
+      <div class="callout callout-ok" style="margin-top: 1.5rem;">
+        <strong>One-time perpetual license (no monthly seat tax):</strong> <a href="/#tiers">View Indie &amp; Team one-time pricing on reporot.com</a> (0 comments on clean PRs; 1 idempotent Sticky PR Comment when documented contracts break).
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/guides/cursor-rules-md-vs-mdc">Cursor .mdc Trap Guide</a>
+        <a href="/guides/claude-code-5-minute-cache-cliff">5m Cache Cliff Guide</a>
+        <a href="/portal">Portal</a>
+        <a href="/terms">Terms</a>
+      </div>
+      <div class="watermark">npx reporot · reporot.com</div>
+    </div>
+  </footer>
+</body>
+</html>
