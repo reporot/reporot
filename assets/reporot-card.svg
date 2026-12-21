@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" role="img" aria-label="RepoRot Forensics Card for repo-97adacc4">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f19"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="400" rx="16" fill="url(#bg)" stroke="#1f2937" stroke-width="2"/>
+  <rect x="24" y="24" width="8" height="36" rx="4" fill="#f97316"/>
+
+  <text x="44" y="44" fill="#f9fafb" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700">RepoRot Forensics · repo-97adacc4</text>
+  <text x="44" y="64" fill="#9ca3af" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">~174% of your observed peak 5h block (est.)</text>
+
+  <rect x="24" y="84" width="344" height="112" rx="10" fill="#161f30" stroke="#263248"/>
+  <text x="42" y="110" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">PREVENTABLE AI COMPUTE WASTE</text>
+  <text x="42" y="152" fill="#f97316" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="700">51.8%</text>
+  <text x="164" y="150" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14">$11.40 / $22.03 API-eq</text>
+  <text x="42" y="180" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Sessions (30d): 21 · Codex: 4.3x 5h win</text>
+
+  <rect x="392" y="84" width="344" height="112" rx="10" fill="#161f30" stroke="#263248"/>
+  <text x="410" y="110" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">HARNESS &amp; DOC ROT + CAUSAL BURN</text>
+  <text x="410" y="152" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="700">3</text>
+  <text x="475" y="150" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">active rot findings</text>
+  <text x="410" y="180" fill="#fb923c" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Proven Harness-to-Quota Burn: 2 items ($1.01)</text>
+
+  <rect x="24" y="214" width="712" height="128" rx="10" fill="#0f172a" stroke="#1e293b"/>
+  <text x="42" y="240" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">TOP DETERMINISTIC FINDINGS (0 TOKENS SENT TO CLOUD)</text>
+  <text x="42" y="268" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">[D-11] doc-120e43.md — Cross-Agent Package Manager Contradiction</text>
+  <text x="42" y="294" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">[D-01] doc-6686c3.md — Dead Package Script in Harness/Docs</text>
+  <text x="42" y="320" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">[D-02] doc-84e5c1.md — Deleted Code Symbol Still Referenced in Docs (Tombstone Match)</text>
+
+  <text x="24" y="374" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">100% Local Deterministic Forensics</text>
+  <text x="736" y="374" text-anchor="end" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600">npx reporot · reporot.com</text>
+</svg>

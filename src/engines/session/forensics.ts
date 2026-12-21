@@ -1250,7 +1250,11 @@ export function createSessionForensicsAccumulator(params: {
 
     let claudeQuotaReferenceText: string;
     if (claudeSessionsCount === 0 && codexSessionsCount > 0) {
-      claudeQuotaReferenceText = `Codex Primary Window Quota Burn: ${codexNativePrimaryUsedPercent.toFixed(1)}% across ${codexSessionsCount} session(s)`;
+      const codexBurnLabel =
+        codexNativePrimaryUsedPercent >= 200
+          ? `${(codexNativePrimaryUsedPercent / 100).toFixed(1)}x 5h windows`
+          : `${codexNativePrimaryUsedPercent.toFixed(1)}%`;
+      claudeQuotaReferenceText = `Codex Primary Window Quota Burn: ${codexBurnLabel} across ${codexSessionsCount} session(s)`;
     } else if (hide5hBlockMetric) {
       const weeklyPct =
         claudePeakObservedWeeklyUsd > 0

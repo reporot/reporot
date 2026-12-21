@@ -1086,7 +1086,7 @@ export function detectCrossAgentHarnessConflicts(docs: ParsedMarkdownDoc[]): Raw
             entity: `pm-conflict:${[first.mandatedPm!.pm, other.mandatedPm!.pm].sort().join('-vs-')}`,
             title: 'Cross-Agent Package Manager Contradiction',
             message: `'${first.file}' mandates '${first.mandatedPm!.pm}', whereas '${other.file}' (line ${other.mandatedPm!.line}) mandates '${other.mandatedPm!.pm}'. Different AI agents will fight over lockfiles.`,
-            suggestion: `Align '${first.file}' and '${other.file}' onto a single package manager or symlink AGENTS.md/CLAUDE.md to ARCHITECTURE.md.`,
+            suggestion: `Align '${first.file}' and '${other.file}' onto a single package manager or keep a single canonical command block synchronized across AGENTS.md and CLAUDE.md.`,
             fixable: false,
             defaultOn: true,
           });

@@ -1,7 +1,18 @@
 {
   "name": "reporot",
-  "version": "1.2.0",
-  "description": "Stop AI Harness Rot & Stale Repo Contracts. Zero-token local CLI for AI coding quota waste forensics & rotting AGENTS.md / CLAUDE.md / .cursor/rules audits.",
+  "version": "1.2.1",
+  "description": "Find where Claude Code & Codex burn your quota — and where CLAUDE.md, AGENTS.md, and .cursor/rules lie to your agents. Zero-dependency offline CLI.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agents-md",
+    "claude-md",
+    "cursor-rules",
+    "token-waste",
+    "prompt-caching",
+    "ai-coding",
+    "linter"
+  ],
   "license": "MIT",
   "author": "Peter <371515570+peter9990909-dev@users.noreply.github.com>",
   "homepage": "https://reporot.com",

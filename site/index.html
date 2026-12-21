@@ -4,8 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RepoRot — Stop AI Harness Rot &amp; Stale Repo Contracts.</title>
-  <meta name="description" content="Zero-token local CLI for AI coding quota waste forensics and AGENTS.md / CLAUDE.md / .cursor/rules rot audits, paired with a deterministic 4-language PR contract gate.">
+  <meta name="description" content="Zero-token local CLI for Claude Code &amp; Codex quota waste forensics and AGENTS.md / CLAUDE.md / .cursor/rules rot audits, paired with an offline 4-language PR contract gate.">
   <link rel="canonical" href="https://reporot.com/">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141a24' stroke='%2338d996' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2338d996' font-family='monospace' font-weight='700' font-size='14'%3ERR%3C/text%3E%3C/svg%3E">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://reporot.com/">
+  <meta property="og:title" content="RepoRot — Local Claude/Codex Quota Forensics &amp; Offline PR Contract Gate">
+  <meta property="og:description" content="0-dependency local CLI auditing Claude Code &amp; Codex token waste and stale CLAUDE.md / AGENTS.md / .cursor/rules, plus a one-time Ed25519 offline PR contract gate.">
+  <meta property="og:image" content="https://reporot.com/og-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="RepoRot — Local Claude/Codex Quota Forensics &amp; Offline PR Contract Gate">
+  <meta name="twitter:description" content="Join local ~/.claude &amp; ~/.codex session waste ledgers against Git history and repo rules with 0 LLM tokens and 0 code egress.">
+  <meta name="twitter:image" content="https://reporot.com/og-card.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -35,14 +47,16 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie">Buy Indie — $79</a>
-          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team">Buy Team — $149</a>
-          <a class="btn btn-secondary" href="#quickstart">Run npx reporot ($0)</a>
+          <button class="btn btn-secondary" type="button" data-copy-literal="npx reporot" title="Copy free MIT CLI command" style="border-color: var(--accent-border);">
+            <span class="t-dim">$</span>&nbsp;<span class="t-green">npx reporot</span>&nbsp;<span class="t-dim">· Copy ($0 MIT)</span>
+          </button>
+          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(reg. $79)</span></a>
+          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 <span style="opacity:0.72; font-weight:500;">(reg. $149)</span></a>
           <a class="btn btn-secondary" href="/portal">License Portal</a>
         </div>
         <p class="section-sub" style="margin-top: -0.5rem; margin-bottom: 1.5rem;">
-          <span class="badge badge-accent">Launch Early Bird · 38% OFF</span>
-          First 50 licenses: enter code <code>EARLYBIRD</code> at checkout (<strong>$49</strong> Indie · <strong>$92</strong> Team).
+          <span class="badge badge-accent">Launch Early Bird · 38% OFF Auto-Applied</span>
+          First 50 perpetual CI licenses: <code>EARLYBIRD</code> auto-applies at checkout (<strong>$48.98</strong> Indie · <strong>$92.38</strong> Team; automatically reverts to $79 / $149 after 50 redemptions).
         </p>
 
         <div class="terminal-preview" role="region" aria-label="CLI sample output">
@@ -91,11 +105,11 @@
               Local AI coding quota forensics and surface harness rot audit on your machine.
             </p>
             <ul class="feature-list">
-              <li>Reads local Claude Code &amp; Codex JSONL ledgers with pure-<code>fs</code> worktree merging (&lt;64MB RSS)</li>
+              <li>Streams local Claude Code &amp; Codex JSONL/.zst ledgers with pure-<code>fs</code> worktree merging (64KB chunked streaming, O(1) bounded memory)</li>
               <li>Exact waste breakdown: <code>S-01..S-06</code> (Claude Ultra weekly view + Codex native <code>used_percent</code>)</li>
               <li>Audits <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.cursor/rules/*.mdc</code>, and repo docs (<code>D-01..D-11</code>)</li>
               <li>Causal Waste Join linking failed tool calls to stale instructions</li>
-              <li>Safe <code>--fix --dry-run</code> patches, SVG share card, and <code>npx reporot init-ci</code> baseline ratchet</li>
+              <li>Safe <code>npx reporot fix --dry-run</code> patches, SVG share card, and <code>npx reporot init-ci</code> baseline ratchet</li>
             </ul>
             <div class="card-footer">
               <a class="btn btn-secondary" href="#quickstart">Start in 10 Seconds</a>
@@ -107,17 +121,17 @@
             <span class="badge badge-accent">L2 · One-Time Commercial License</span>
             <h3><code>@reporot/pro</code> PR Gate</h3>
             <div class="price-row">
-              <span class="price">$79</span>
-              <span class="price-meta">Indie one-time</span>
+              <span class="price">$49</span>
+              <span class="price-meta">Indie (<del>$79</del>)</span>
               <span class="price-meta">·</span>
-              <span class="price">$149</span>
-              <span class="price-meta">Team one-time</span>
+              <span class="price">$92</span>
+              <span class="price-meta">Team (<del>$149</del>)</span>
             </div>
             <p class="section-sub" style="margin-bottom: 0.75rem;">
-              <strong>Early Bird (first 50):</strong> code <code>EARLYBIRD</code> takes <strong>38% OFF</strong> (~$49 Indie / ~$92 Team).
+              <strong>Early Bird (first 50):</strong> 38% OFF code <code>EARLYBIRD</code> auto-applied via checkout links below ($0 recurring fees).
             </p>
             <p class="section-sub">
-              Pure TypeScript (~120KB, zero WASM) 4-language AST/Declaration breaking contract PR gate.
+              Pure TypeScript (&lt;90KB .tgz, zero WASM) 4-language Declaration &amp; Schema Signature Diff PR gate.
             </p>
             <ul class="feature-list">
               <li><strong>C-01..C-04 deep contract checks</strong> across TS/JS, Python, Go, and Rust (exports, env vars, CLI flags/HTTP routes, Prisma/OpenAPI/Zod/SQL <code>CREATE</code> &amp; <code>ALTER TABLE</code>)</li>
@@ -128,8 +142,8 @@
               <li>Silent on clean PRs; single idempotent sticky comment with read-only <code>403</code> fallback</li>
             </ul>
             <div class="card-footer" style="flex-wrap: wrap;">
-              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie">Buy Indie — $79</a>
-              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team">Buy Team — $149</a>
+              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 (reg. $79)</a>
+              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 (reg. $149)</a>
               <a class="btn btn-secondary" href="/portal">License Portal</a>
               <a class="btn btn-secondary" href="#expense-memo">Expense Memo</a>
             </div>
@@ -156,6 +170,69 @@
               <a class="btn btn-secondary" href="mailto:support@reporot.com?subject=RepoRot%20Cloud%20Enterprise%20Waitlist">Join Waitlist via Email</a>
             </div>
           </article>
+        </div>
+
+        <div class="grid-2" style="margin-top: 2rem; align-items: start;">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Real Team PR Scenario</th>
+                  <th>Free L1 (<code>--ci</code>)</th>
+                  <th>L2 <code>@reporot/pro</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>File deleted or <code>package.json</code> script removed (<code>D-01..D-11</code>)</td>
+                  <td><span class="t-green">Catches</span></td>
+                  <td><span class="t-green">Catches + Ratchet</span></td>
+                </tr>
+                <tr>
+                  <td><code>export function charge(id, amt)</code> adds required 3rd param <code>currency</code> while <code>CLAUDE.md</code> shows 2 args</td>
+                  <td><span class="t-dim">Misses (symbol exists)</span></td>
+                  <td><span class="t-amber">Blocks (C-01 Arity)</span></td>
+                </tr>
+                <tr>
+                  <td><code>STRIPE_KEY</code> renamed to <code>BILLING_KEY</code> in code, left stale in <code>AGENTS.md</code></td>
+                  <td><span class="t-dim">Misses</span></td>
+                  <td><span class="t-amber">Blocks (C-02 Env)</span></td>
+                </tr>
+                <tr>
+                  <td>CLI flag <code>--legacy-sync</code> or route <code>POST /v1/pay</code> removed</td>
+                  <td><span class="t-dim">Misses</span></td>
+                  <td><span class="t-amber">Blocks (C-03 Route/Flag)</span></td>
+                </tr>
+                <tr>
+                  <td><code>ALTER TABLE</code> / Prisma / Zod / OpenAPI drops field documented in repo</td>
+                  <td><span class="t-dim">Misses</span></td>
+                  <td><span class="t-amber">Blocks (C-04 Schema)</span></td>
+                </tr>
+                <tr>
+                  <td>PR delivery UX</td>
+                  <td><span class="t-dim">Raw CLI log only</span></td>
+                  <td><span class="t-green">0 noise when clean; 1 Sticky PR Comment on drift</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="code-box" aria-label="Sample GitHub Pull Request Sticky Comment">
+            <div class="code-box-head">
+              <span>github-actions[bot] commented on PR #418 · Silent on clean PRs</span>
+              <span class="badge badge-amber">Sticky Gate</span>
+            </div>
+            <pre><code>⚠️ RepoRot Contract Gate — 2 Stale Contracts Detected
+
+This PR changes code/schema contracts while leaving AI instructions stale:
+
+Rule  | Location       | Contract Drift                                      | Fingerprint
+------|----------------|-----------------------------------------------------|-----------------
+C-01  | CLAUDE.md:34   | `verifyWebhook(raw, sig)` now requires 3 args (+ts) | 9f31c08a4e12b701
+C-04  | docs/db.md:18  | Migration drops `invoices.legacy_tax_id`            | 4c20ab91e77d031a
+
+Suppress intentional breaks inline: &lt;!-- reporot-ignore: C-01 --&gt;</code></pre>
+          </div>
         </div>
       </div>
     </section>
@@ -230,24 +307,22 @@ jobs:
 
         <div class="code-box">
           <div class="code-box-head">
-            <span>Copyable Expense Justification (Indie $79 / Team $149 One-Time)</span>
+            <span>Copyable Expense Justification (MoR Invoice via Creem.io)</span>
             <button class="btn btn-sm btn-primary" type="button" data-copy-target="snippet-memo">Copy Memo</button>
           </div>
-          <pre><code id="snippet-memo">Subject: Expense Approval — RepoRot Pro One-Time CI Tooling License ($79 / $149)
+          <pre><code id="snippet-memo">Subject: Tooling Expense Approval — RepoRot Pro One-Time CI License (No Subscription)
 
-Category: Learning &amp; Dev Productivity Tooling / Static CI Security &amp; Contract Gate
-Vendor: RepoRot (https://reporot.com) — Merchant of Record VAT/Tax Invoice provided at checkout
-Cost: One-Time License — $79 (Indie) or $149 (Team Organization), no recurring subscription
+Product: RepoRot Pro (@reporot/pro) — https://reporot.com
+Billing Entity (Merchant of Record): Creem.io (issues compliant VAT / GST / US Sales Tax invoice at checkout; card statement shows CREEM / REPOROT)
+Amount: [Select one: $92.38 Early Bird / $149 Standard] One-Time Team Organization License (or $48.98 / $79 Indie) — $0 recurring fees
 
-Business Justification:
-RepoRot Pro (@reporot/pro) is a deterministic static contract gate for GitHub Actions that prevents
-stale AGENTS.md, CLAUDE.md, API docs, env vars, CLI flags, and database schema documentation from
-silently breaking developer onboarding and AI coding workflows.
+Engineering Justification:
+RepoRot Pro adds a deterministic static contract check to our GitHub Actions PR pipeline across TypeScript, Python, Go, Rust, and SQL/Prisma/OpenAPI/Zod schemas. It blocks merges when code signatures, env vars, CLI flags, or schema fields change without updating CLAUDE.md, AGENTS.md, or team docs—cutting onboarding breakage and wasted AI coding cycles.
 
-Security &amp; Procurement Summary:
-- 100% local execution on our existing GitHub Runner (zero source code egress, zero LLM API keys).
-- Permanent offline Ed25519 license verification with 1 year of version updates included.
-- Compliant Merchant of Record VAT/Tax invoice automatically issued for accounting reimbursement.</code></pre>
+InfoSec &amp; Procurement Notes:
+- 100% local execution on our existing GitHub Actions runners (0 bytes of source code, diffs, or secrets leave our runner; 0 external LLM API keys).
+- Open-source MIT action bootstrapper with pinned SHA-256 package verification and optional air-gapped ./vendor tarball mode.
+- Permanent offline Ed25519 certificate (no wall-clock expiration time-bomb in CI; includes 1 year of version updates).</code></pre>
         </div>
       </div>
     </section>
@@ -281,6 +356,19 @@ Security &amp; Procurement Summary:
               var orig = btn.textContent;
               btn.textContent = "Copied";
               setTimeout(function () { btn.textContent = orig; }, 1600);
+            });
+          }
+        });
+      });
+      var literalButtons = document.querySelectorAll("[data-copy-literal]");
+      literalButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var text = btn.getAttribute("data-copy-literal") || "";
+          if (text && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              var origHtml = btn.innerHTML;
+              btn.textContent = "Copied: " + text;
+              setTimeout(function () { btn.innerHTML = origHtml; }, 1600);
             });
           }
         });

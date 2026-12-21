@@ -63,6 +63,13 @@ export function renderForensicsSvgCard(options: RenderCardOptions): string {
         ? '#eab308'
         : '#22c55e';
 
+  const codexCardQuota =
+    s && s.codexNativePrimaryUsedPercent > 0
+      ? s.codexNativePrimaryUsedPercent >= 200
+        ? ` · Codex: ${escapeXml((s.codexNativePrimaryUsedPercent / 100).toFixed(1))}x 5h win`
+        : ` · Codex: ${escapeXml(Math.round(s.codexNativePrimaryUsedPercent))}%`
+      : '';
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" role="img" aria-label="RepoRot Forensics Card for ${escapeXml(displayRepo)}">
   <defs>
@@ -80,8 +87,8 @@ export function renderForensicsSvgCard(options: RenderCardOptions): string {
   <rect x="24" y="84" width="344" height="112" rx="10" fill="#161f30" stroke="#263248"/>
   <text x="42" y="110" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">PREVENTABLE AI COMPUTE WASTE</text>
   <text x="42" y="152" fill="${escapeXml(accentColor)}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="34" font-weight="700">${escapeXml(wastePct)}%</text>
-  <text x="175" y="150" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">$${escapeXml(wasteUsd)} / $${escapeXml(totalUsd)} API-eq</text>
-  <text x="42" y="180" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">Sessions analyzed (${escapeXml(sinceDaysLabel)}d): ${escapeXml(sessionsCount)}${s && s.codexNativePrimaryUsedPercent > 0 ? ` · Codex quota: ${escapeXml(s.codexNativePrimaryUsedPercent)}%` : ''}</text>
+  <text x="164" y="150" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14">$${escapeXml(wasteUsd)} / $${escapeXml(totalUsd)} API-eq</text>
+  <text x="42" y="180" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5">Sessions (${escapeXml(sinceDaysLabel)}d): ${escapeXml(sessionsCount)}${codexCardQuota}</text>
 
   <rect x="392" y="84" width="344" height="112" rx="10" fill="#161f30" stroke="#263248"/>
   <text x="410" y="110" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">HARNESS &amp; DOC ROT + CAUSAL BURN</text>

@@ -6,6 +6,7 @@
   <title>License Portal — RepoRot</title>
   <meta name="description" content="Exchange your Creem License Key for a permanent offline RepoRot Ed25519 CI token, bind Indie repositories or Team organizations, or download air-gapped vendor archives.">
   <link rel="canonical" href="https://reporot.com/portal">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141a24' stroke='%2338d996' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2338d996' font-family='monospace' font-weight='700' font-size='14'%3ERR%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="../styles.css">
 </head>
 <body>
@@ -96,7 +97,7 @@
           <span class="badge">Step 2A · $79 Indie License</span>
           <h2 id="indie-heading">Indie Self-Service Repository Binder (Up to 3 Slugs)</h2>
           <p class="section-sub">
-            Indie licenses automatically allow your personal <code>User</code> private repositories offline. You can also bind up to <strong>3 specific <code>owner/repo</code> slugs</strong> below—working seamlessly across either personal <code>User</code> repositories or small <code>Organization</code> repositories you own.
+            Indie licenses automatically allow your personal <code>User</code> private repositories offline. You can also bind up to <strong>3 specific <code>owner/repo</code> slugs</strong> below—working seamlessly across either personal <code>User</code> repositories or small <code>Organization</code> repositories you own. Enter all repositories you want bound at once (includes up to 3 self-service binding list updates).
           </p>
 
           <form id="indie-form" class="form-stack" novalidate>
@@ -146,33 +147,37 @@
           <div id="team-status" class="status-msg" role="status" aria-live="polite"></div>
         </section>
 
-        <!-- Step 4: Air-Gapped Download -->
-        <section class="card" aria-labelledby="airgap-heading">
-          <span class="badge badge-amber">Step 3 · Optional Air-Gapped CI Bundle</span>
-          <h2 id="airgap-heading">Standalone Offline Archive (<code>./vendor/reporot-pro-1.0.0.tgz</code>)</h2>
-          <p class="section-sub">
-            Most GitHub Actions teams do not need this download—<code>reporot/reporot-action@v1</code> automatically downloads and caches the SHA-256 verified archive using your token. Download the standalone archive only if your CI runners operate in a fully air-gapped network with zero outbound internet access.
-          </p>
+        <!-- Step 4: Air-Gapped Download (Folded by default for standard GitHub Actions buyers) -->
+        <details class="card" aria-labelledby="airgap-heading">
+          <summary id="airgap-heading">
+            <span class="badge badge-amber" style="margin-right: 0.5rem;">Step 3 · Optional Air-Gapped CI Bundle</span>
+            Standalone Offline Archive (<code>./vendor/reporot-pro-1.0.0.tgz</code>) — Skip for standard GitHub-hosted runners
+          </summary>
+          <div class="form-stack">
+            <p class="section-sub">
+              Most GitHub Actions teams do not need this download—<code>reporot/reporot-action@v1</code> automatically downloads and caches the SHA-256 verified archive using your token. Download the standalone archive only if your CI runners operate in a fully air-gapped network with zero outbound internet access.
+            </p>
 
-          <div class="callout callout-danger">
-            <strong>Strict Prohibition — Never Commit to Public Repositories:</strong> You must <strong>never</strong> commit, upload, or distribute <code>./vendor/reporot-pro-*.tgz</code> in any public (<code>private: false</code>) repository. In addition to violating the <a href="/terms">Commercial EULA</a>, the runtime enforces a hard lock that refuses execution when a local <code>tarball-path</code> is loaded inside a public repository.
+            <div class="callout callout-danger">
+              <strong>Strict Prohibition — Never Commit to Public Repositories:</strong> You must <strong>never</strong> commit, upload, or distribute <code>./vendor/reporot-pro-*.tgz</code> in any public (<code>private: false</code>) repository. In addition to violating the <a href="/terms">Commercial EULA</a>, the runtime enforces a hard lock that refuses execution when a local <code>tarball-path</code> is loaded inside a public repository.
+            </div>
+
+            <label class="checkbox-row" for="eu-waiver">
+              <input id="eu-waiver" type="checkbox">
+              <span>
+                <strong>EU Directive 2011/83/EU Article 16(m) Express Consent:</strong> I expressly request immediate full digital delivery of the standalone offline <code>reporot-pro-1.0.0.tgz</code> commercial archive and acknowledge that by initiating this download I lose my statutory 14-day right of withdrawal as detailed in the <a href="/refund">Refund Policy</a>.
+              </span>
+            </label>
+
+            <div class="hero-actions" style="margin-bottom: 0;">
+              <button class="btn btn-primary" type="button" id="airgap-btn" disabled>
+                Download ./vendor/reporot-pro-1.0.0.tgz
+              </button>
+            </div>
+
+            <div id="airgap-status" class="status-msg" role="status" aria-live="polite"></div>
           </div>
-
-          <label class="checkbox-row" for="eu-waiver">
-            <input id="eu-waiver" type="checkbox">
-            <span>
-              <strong>EU Directive 2011/83/EU Article 16(m) Express Consent:</strong> I expressly request immediate full digital delivery of the standalone offline <code>reporot-pro-1.0.0.tgz</code> commercial archive and acknowledge that by initiating this download I lose my statutory 14-day right of withdrawal as detailed in the <a href="/refund">Refund Policy</a>.
-            </span>
-          </label>
-
-          <div class="hero-actions" style="margin-bottom: 0;">
-            <button class="btn btn-primary" type="button" id="airgap-btn" disabled>
-              Download ./vendor/reporot-pro-1.0.0.tgz
-            </button>
-          </div>
-
-          <div id="airgap-status" class="status-msg" role="status" aria-live="polite"></div>
-        </section>
+        </details>
       </div>
     </div>
   </main>
@@ -251,28 +256,65 @@
         el.textContent = "";
       }
 
+      function decodePublicTokenPayload(tok) {
+        try {
+          if (!tok || tok.indexOf("rprot_v1_") !== 0) return null;
+          var dot = tok.indexOf(".", 9);
+          if (dot <= 9) return null;
+          var b64 = tok.slice(9, dot).replace(/-/g, "+").replace(/_/g, "/");
+          while (b64.length % 4) b64 += "=";
+          return JSON.parse(atob(b64));
+        } catch (_e) {
+          return null;
+        }
+      }
+
       function renderTokenResult(data) {
         var token = data && (data.token || data.license_token);
-        if (!token) return;
+        if (!token) return false;
+        var pub = decodePublicTokenPayload(token) || {};
+        var resolvedTier = String(data.tier || pub.tier || "").toLowerCase();
+        var resolvedUntil = data.updates_until || pub.updates_until;
+        var resolvedRepoCount = typeof data.bound_repo_count === "number"
+          ? data.bound_repo_count
+          : (Array.isArray(pub.bound_repo_hashes) ? pub.bound_repo_hashes.length : undefined);
+
+        if (resolvedTier === "team" && !pub.bound_org_hash) {
+          tokenPanel.hidden = true;
+          setStatus(
+            exchangeStatus,
+            "warn",
+            "Team License Issued — Action Required Before CI Setup: Paste your 25-character Creem License Key (from your receipt email) in Step 1 if empty, then bind your GitHub Organization slug in Step 2B below. Unbound Team tokens will fail CI with TEAM_ORG_MISMATCH."
+          );
+          if (teamOrgInput) teamOrgInput.focus();
+          return false;
+        }
+
         currentToken = token;
         tokenValue.textContent = token;
         ghCmdOutput.textContent = 'gh secret set REPOROT_LICENSE_TOKEN -b "' + token + '"';
 
         licenseMeta.textContent = "";
         var pills = [];
-        if (data.tier) pills.push("Tier: " + String(data.tier).toUpperCase());
-        if (data.updates_until) {
-          var untilDate = typeof data.updates_until === "number"
-            ? new Date(data.updates_until * 1000).toISOString().slice(0, 10)
-            : String(data.updates_until);
+        if (resolvedTier) pills.push("Tier: " + resolvedTier.toUpperCase());
+        if (resolvedUntil) {
+          var untilDate = typeof resolvedUntil === "number"
+            ? new Date(resolvedUntil * 1000).toISOString().slice(0, 10)
+            : String(resolvedUntil);
           pills.push("Updates Until: " + untilDate);
         }
         pills.push("Offline Validity: Permanent (hard_exp: null)");
-        if (typeof data.bound_repo_count === "number") {
-          pills.push("Bound Repos: " + data.bound_repo_count + " / 3");
+        if (resolvedTier === "team" && pub.bound_org_hash) {
+          pills.push("Bound Org: Active (SHA-256)");
+        } else if (typeof resolvedRepoCount === "number") {
+          pills.push("Bound Repos: " + resolvedRepoCount + " / 3");
         }
         if (typeof data.rebinds_remaining === "number") {
-          pills.push("Free Org Rebinds Left: " + data.rebinds_remaining);
+          pills.push(
+            (resolvedTier === "indie"
+              ? "Self-Service Repo Updates Left: "
+              : "Free Org Typo Rebinds Left: ") + data.rebinds_remaining
+          );
         }
         pills.forEach(function (label) {
           var span = document.createElement("span");
@@ -282,6 +324,7 @@
         });
 
         tokenPanel.hidden = false;
+        return true;
       }
 
       function copyText(text, btn) {
@@ -345,8 +388,9 @@
         setStatus(exchangeStatus, "info", "Contacting api.reporot.com to issue your permanent offline Ed25519 certificate...");
         try {
           var data = await postJson("/v1/portal/exchange", { license_key: key });
-          renderTokenResult(data);
-          setStatus(exchangeStatus, "success", "Permanent offline certificate issued. Copy the gh secret command below into your repository.");
+          if (renderTokenResult(data)) {
+            setStatus(exchangeStatus, "success", "Permanent offline certificate issued. Copy the gh secret command below into your repository.");
+          }
         } catch (err) {
           setStatus(exchangeStatus, "error", err instanceof Error ? err.message : "Failed to exchange license key.");
         } finally {
@@ -477,16 +521,20 @@
         }
       });
 
-      // Support pre-populated key or token from Creem post-checkout redirect
+      // Support pre-populated key or token from Creem post-checkout redirect (scrub URL bar immediately)
       var params = new URLSearchParams(window.location.search);
       var prefillKey = params.get("key") || params.get("license_key");
       var prefillToken = params.get("token");
+      if (prefillKey || prefillToken) {
+        window.history.replaceState(null, "", window.location.pathname);
+      }
       if (prefillKey) {
         keyInput.value = formatKey(prefillKey);
       }
       if (prefillToken && prefillToken.indexOf("rprot_v1_") === 0) {
-        renderTokenResult({ token: prefillToken });
-        setStatus(exchangeStatus, "success", "Your permanent offline certificate is ready below.");
+        if (renderTokenResult({ token: prefillToken })) {
+          setStatus(exchangeStatus, "success", "Your permanent offline certificate is ready below.");
+        }
       }
     })();
   </script>

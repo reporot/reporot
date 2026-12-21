@@ -143,6 +143,8 @@ async function findGitGrepSurvivors(
     '.',
     ':(exclude)*.md',
     ':(exclude)*.mdc',
+    ':(exclude).reporot-baseline.json',
+    ':(exclude)reporot-fixes/**',
     ':(exclude)benchmark/**',
     ':(exclude)tests/fixtures/**',
     ':(exclude)test/fixtures/**',
@@ -346,7 +348,12 @@ export async function buildTombstoneIndex(
   const identRe = /[A-Za-z_$][A-Za-z0-9_$]{5,}/g;
 
   for (const file of inventory.safeFiles) {
-    if (/^(?:benchmark|tests?\/fixtures)\//i.test(file.relPath)) continue;
+    if (
+      /^(?:benchmark|tests?\/fixtures|reporot-fixes)\//i.test(file.relPath) ||
+      file.relPath === '.reporot-baseline.json'
+    ) {
+      continue;
+    }
     if (file.relPath.endsWith('.md') || file.relPath.endsWith('.mdc')) continue;
     if (
       !SOURCE_CODE_EXT_RE.test(file.relPath) &&

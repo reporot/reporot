@@ -674,6 +674,27 @@ textarea::placeholder {
   color: #fecaca;
 }
 
+.status-msg.warn {
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  color: #fde68a;
+}
+
+details.card {
+  display: block;
+}
+
+details.card > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  outline: none;
+}
+
+details.card[open] > summary {
+  margin-bottom: 0.9rem;
+}
+
 .token-output {
   word-break: break-all;
   font-family: var(--font-mono);

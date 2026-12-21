@@ -3,4 +3,4 @@ dist/
 *.tgz
 .DS_Store
 reporot-fixes/
-reporot-card.svg
+/reporot-card.svg

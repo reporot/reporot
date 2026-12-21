@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import {
   BRAND_WATERMARK,
   CANONICAL_SITE_URL,
@@ -174,11 +175,12 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
  * Render the exact 4-line Exposed Contract Surface Teaser at the end of CLI output (v3.2 Spec 2.1.5).
  */
 export function formatExposedContractTeaser(surface: ExposedContractSurface): string {
+  const envLabel = `${surface.envVarsCount} env ${surface.envVarsCount === 1 ? 'var' : 'vars'}`;
   return [
-    `┌─ Exposed Contract Surface (Unguarded by L1 Existence Checks) ─────────────────`,
-    `│ Measured in this repo: ${surface.exportedSymbolsCount} public exports (${surface.docReferencedSymbolsCount} in docs) · ${surface.envVarsCount} env vars · ${surface.cliFlagsAndRoutesCount} CLI flags/routes · ${surface.typedSchemaFieldsCount} schema fields`,
-    `│ L1 checks dead files/scripts; @reporot/pro silently blocks breaking arity, env, route & schema drift on every PR.`,
-    `└─ Run \`npx reporot init-ci\` or visit ${CANONICAL_SITE_URL}  (${BRAND_WATERMARK})`,
+    `┌─ Exposed Contract Surface (Unguarded by L1 Existence Checks) ─────────`,
+    `│ Measured: ${surface.exportedSymbolsCount} exports (${surface.docReferencedSymbolsCount} in docs) · ${envLabel} · ${surface.cliFlagsAndRoutesCount} flags/routes · ${surface.typedSchemaFieldsCount} schema fields`,
+    `│ L1 checks dead files/scripts; @reporot/pro blocks breaking arity, env, route & schema PR drift.`,
+    `└─ Lock PR contracts offline: \`npx reporot init-ci\` · ${BRAND_WATERMARK}`,
   ].join('\n');
 }
 
@@ -197,14 +199,26 @@ function printSessionSection(report: SessionForensicsReport): void {
   console.log(
     `Sessions matched: ${report.matchedSessionsCount} (Claude: ${report.claudeSessionsCount}, Codex: ${report.codexSessionsCount}, Turns: ${report.totalTurnsCount})`
   );
-  if (report.claudeSessionsCount === 0 && report.codexSessionsCount > 0) {
+  if (report.matchedSessionsCount === 0) {
+    const probed = report.readerStats.totalFilesDiscovered;
+    console.log(
+      `No matching Claude Code or Codex sessions found for this repo in the last ${report.sinceDays}d (probed ${probed} local log${probed === 1 ? '' : 's'}; Engine 2 static audit runs below).`
+    );
+    if (typeof (zlib as { createZstdDecompress?: unknown }).createZstdDecompress !== 'function') {
+      console.log(
+        `  * Tip: Run on Node.js >= 22.15 to unlock built-in streaming of ~/.codex/archived_sessions/*.jsonl.zst archives.`
+      );
+    }
+  } else if (report.claudeSessionsCount === 0 && report.codexSessionsCount > 0) {
     console.log(`Quota Reference: ${report.claudeQuotaReferenceText}`);
   } else {
     console.log(`Claude Reference: ${report.claudeQuotaReferenceText}`);
     if (report.codexSessionsCount > 0 || report.codexNativePrimaryUsedPercent > 0) {
-      console.log(
-        `Codex Native Quota Burn: ${report.codexNativePrimaryUsedPercent.toFixed(1)}% primary window used_percent`
-      );
+      const codexCliLabel =
+        report.codexNativePrimaryUsedPercent >= 200
+          ? `${(report.codexNativePrimaryUsedPercent / 100).toFixed(1)}x 5h windows (${report.codexNativePrimaryUsedPercent.toFixed(0)}% cumulative used_percent)`
+          : `${report.codexNativePrimaryUsedPercent.toFixed(1)}% primary window used_percent`;
+      console.log(`Codex Native Quota Burn: ${codexCliLabel}`);
     }
   }
   if (report.timingsMs) {
@@ -316,7 +330,7 @@ function printCausalSection(join: CausalWasteJoinReport): void {
 }
 
 function printHelp(): void {
-  console.log(`RepoRot v1.2.0 — Stop AI Harness Rot & Stale Repo Contracts.
+  console.log(`RepoRot v1.2.1 — Stop AI Harness Rot & Stale Repo Contracts.
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
@@ -376,7 +390,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     return 0;
   }
   if (args.subcommand === 'version') {
-    console.log('1.2.0');
+    console.log('1.2.1');
     return 0;
   }
 
