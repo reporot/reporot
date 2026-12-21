@@ -81,6 +81,64 @@ const BUILTIN_PM_SUBCOMMANDS = new Set([
   'node',
   'fetch',
   'patch-commit',
+  'global',
+  'berry',
+  'plugin',
+  'policies',
+  'constraints',
+  'npm',
+  'stage',
+  'explain',
+  'unplug',
+  'approve-builds',
+  'licenses',
+  'autoclean',
+  'import',
+  'generate-lock-entry',
+  'owner',
+  'tag',
+  'team',
+  'access',
+  'deprecate',
+  'dist-tag',
+  'ping',
+  'sbom',
+  'signatures',
+]);
+
+const COMMON_CLI_BINS = new Set([
+  'tsc',
+  'tsx',
+  'tsup',
+  'vite',
+  'vitest',
+  'next',
+  'nuxt',
+  'astro',
+  'remix',
+  'remotion',
+  'prisma',
+  'drizzle-kit',
+  'playwright',
+  'cypress',
+  'jest',
+  'eslint',
+  'prettier',
+  'biome',
+  'turbo',
+  'nx',
+  'lerna',
+  'changeset',
+  'husky',
+  'lint-staged',
+  'storybook',
+  'tailwindcss',
+  'wrangler',
+  'esbuild',
+  'rollup',
+  'webpack',
+  'graphql-codegen',
+  'openapi-typescript',
 ]);
 
 const SHELL_FENCE_LANGS = new Set([
@@ -122,6 +180,8 @@ export interface PackageScriptsMap {
   /** dirRelPath ("" for root) -> Set of script names */
   byDir: Map<string, Set<string>>;
   allScriptsUnion: Set<string>;
+  /** Binary / package names declared in dependencies/devDependencies/peerDependencies/optionalDependencies */
+  declaredDepBins: Set<string>;
   hasAnyPackageJson: boolean;
   isMonorepo: boolean;
 }
@@ -129,7 +189,15 @@ export interface PackageScriptsMap {
 export function loadRepoPackageScripts(inventory: RepoInventory): PackageScriptsMap {
   const byDir = new Map<string, Set<string>>();
   const allScriptsUnion = new Set<string>();
+  const declaredDepBins = new Set<string>();
   let isMonorepo = false;
+
+  const depFields = [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ] as const;
 
   for (const f of inventory.safeFiles) {
     if (/^(?:benchmark|tests?\/fixtures)\//i.test(f.relPath)) continue;
@@ -149,6 +217,28 @@ export function loadRepoPackageScripts(inventory: RepoInventory): PackageScripts
           allScriptsUnion.add(k);
         }
       }
+      for (const field of depFields) {
+        const depObj = parsed[field];
+        if (!depObj || typeof depObj !== 'object') continue;
+        for (const depName of Object.keys(depObj as Record<string, unknown>)) {
+          const lower = depName.toLowerCase();
+          if (lower.startsWith('@') && lower.includes('/')) {
+            const unscoped = lower.slice(lower.indexOf('/') + 1);
+            declaredDepBins.add(unscoped);
+            if (unscoped.endsWith('-cli') && unscoped.length > 4) {
+              declaredDepBins.add(unscoped.slice(0, -4));
+            }
+            if (lower === '@playwright/test') declaredDepBins.add('playwright');
+            if (lower === '@biomejs/biome') declaredDepBins.add('biome');
+          } else {
+            declaredDepBins.add(lower);
+            if (lower.endsWith('-cli') && lower.length > 4) {
+              declaredDepBins.add(lower.slice(0, -4));
+            }
+            if (lower === 'typescript') declaredDepBins.add('tsc');
+          }
+        }
+      }
       byDir.set(normDir, scriptsSet);
     } catch {
       // ignore invalid package.json
@@ -162,6 +252,7 @@ export function loadRepoPackageScripts(inventory: RepoInventory): PackageScripts
   return {
     byDir,
     allScriptsUnion,
+    declaredDepBins,
     hasAnyPackageJson: byDir.size > 0,
     isMonorepo,
   };
@@ -215,6 +306,7 @@ interface ExtractedScriptInvocation {
   pm: string;
   script: string;
   cdDir?: string;
+  isImplicitBareSubcommand?: boolean;
 }
 
 /**
@@ -312,7 +404,12 @@ function extractCommandSlotScripts(
       !/[<>{}$*?/\\]/.test(sub) &&
       /^[A-Za-z0-9_:.-]+$/.test(sub)
     ) {
-      invocations.push({ pm, script: sub, cdDir: prefixOverride ?? cdDir });
+      invocations.push({
+        pm,
+        script: sub,
+        cdDir: prefixOverride ?? cdDir,
+        isImplicitBareSubcommand: true,
+      });
     }
   }
 
@@ -323,16 +420,25 @@ function stripInlineCodeSpans(line: string): string {
   return line.replace(/`[^`]*`/g, '');
 }
 
+/**
+ * Strip `#anchor`, `?query`, trailing `:line` / `:line:col` / `:start-end` / `:start-end:col`,
+ * and trailing slashes from a documented file path reference.
+ */
+export function stripPathLineAnchor(raw: string): string {
+  return raw
+    .trim()
+    .replace(/#.*$/, '')
+    .replace(/\?.*$/, '')
+    .replace(/:L?\d+(?:-L?\d+)?(?::\d+)?$/i, '')
+    .replace(/\/+$/, '');
+}
+
 function doesRepoPathExist(
   rawCandidate: string,
   docRelPath: string,
   inventory: RepoInventory
 ): boolean {
-  const cleaned = rawCandidate
-    .replace(/#.*$/, '')
-    .replace(/\?.*$/, '')
-    .replace(/:\d+(?::\d+)?$/, '')
-    .replace(/\/+$/, '');
+  const cleaned = stripPathLineAnchor(rawCandidate);
   const docDir = path.posix.dirname(docRelPath);
 
   const candidates = new Set<string>();
@@ -348,9 +454,14 @@ function doesRepoPathExist(
     candidates.add(toPosixRelPath(path.posix.join('site', stripped)));
     candidates.add(toPosixRelPath(path.posix.join('site', stripped, 'index.html')));
   } else {
-    candidates.add(toPosixRelPath(cleaned));
-    if (docDir !== '.') {
-      candidates.add(toPosixRelPath(path.posix.normalize(path.posix.join(docDir, cleaned))));
+    // Walk all ancestor directories from docDir up to repo root ('') so monorepo sub-services & skills resolve cleanly
+    let anc = docDir === '.' ? '' : docDir;
+    while (true) {
+      const joined = anc ? path.posix.join(anc, cleaned) : cleaned;
+      candidates.add(toPosixRelPath(path.posix.normalize(joined)));
+      if (!anc || anc === '.') break;
+      const parent = path.posix.dirname(anc);
+      anc = parent === '.' ? '' : parent;
     }
   }
 
@@ -364,6 +475,42 @@ function doesRepoPathExist(
     }
   }
   return false;
+}
+
+function resolveRenamedPath(
+  rawCandidate: string,
+  docRelPath: string,
+  renamedFiles?: Map<string, string>
+): { oldRel: string; newRel: string } | null {
+  if (!renamedFiles || renamedFiles.size === 0) return null;
+  const cleaned = stripPathLineAnchor(rawCandidate);
+  if (!cleaned) return null;
+  const docDir = path.posix.dirname(docRelPath);
+
+  const candidates: string[] = [];
+  if (cleaned.startsWith('./') || cleaned.startsWith('../')) {
+    candidates.push(
+      toPosixRelPath(path.posix.normalize(path.posix.join(docDir === '.' ? '' : docDir, cleaned)))
+    );
+    candidates.push(toPosixRelPath(cleaned));
+  } else if (cleaned.startsWith('/')) {
+    candidates.push(toPosixRelPath(cleaned));
+  } else {
+    let anc = docDir === '.' ? '' : docDir;
+    while (true) {
+      const joined = anc ? path.posix.join(anc, cleaned) : cleaned;
+      candidates.push(toPosixRelPath(path.posix.normalize(joined)));
+      if (!anc || anc === '.') break;
+      const parent = path.posix.dirname(anc);
+      anc = parent === '.' ? '' : parent;
+    }
+  }
+
+  for (const c of candidates) {
+    const target = renamedFiles.get(c);
+    if (target) return { oldRel: c, newRel: target };
+  }
+  return null;
 }
 
 function isCandidateExplicitRepoPath(token: string, inventory: RepoInventory): boolean {
@@ -388,11 +535,18 @@ function isCandidateExplicitRepoPath(token: string, inventory: RepoInventory): b
   ) {
     return false;
   }
-  // Skip wildcards, templates, placeholders, ranges
+  // Skip wildcards, templates, placeholders, ranges, date/ID masks
   if (/[*?<>{}\[\]$`|]|\.\.\.|1\.x|x\.y|<|>/.test(token)) return false;
   if (/(?:^|\/)(?:example|sample|your-|my-|path\/to|foo\/bar)/i.test(token)) return false;
+  if (
+    /(?:^|[^A-Za-z0-9])(?:YYYY(?:[-_]?MM(?:[-_]?DD)?)?|HHMM(?:SS)?|XXXX)(?:[^A-Za-z0-9]|$)|YYYYMMDD|HHMM/i.test(
+      token
+    )
+  ) {
+    return false;
+  }
 
-  const base = token.replace(/:\d+(?::\d+)?$/, '');
+  const base = stripPathLineAnchor(token);
   if (!KNOWN_FILE_EXT_RE.test(base)) return false;
 
   // Patch 2: Generated/output paths
@@ -421,6 +575,8 @@ export function auditSingleDocument(params: {
   const findings: RawFinding[] = [];
   const seenInDoc = new Set<string>();
   const primaryHarness = isPrimaryHarnessFile(doc.relPath);
+  const docTier: 'harness' | 'secondary' =
+    primaryHarness || doc.relPath === 'README.md' ? 'harness' : 'secondary';
 
   const pushFinding = (
     ruleId: DocsRuleId,
@@ -434,7 +590,12 @@ export function auditSingleDocument(params: {
     fixable = false
   ) => {
     if (isLineIgnoredByComment(doc.rawLines, line - 1, ruleId)) return;
-    const dedupeKey = `${ruleId}|${line}|${entity}`;
+    const isDocWidePathEntity =
+      entity.startsWith('path:') ||
+      entity.startsWith('link:') ||
+      entity.startsWith('archive-ref:') ||
+      entity.startsWith('archive-link:');
+    const dedupeKey = isDocWidePathEntity ? `${ruleId}|${entity}` : `${ruleId}|${line}|${entity}`;
     if (seenInDoc.has(dedupeKey)) return;
     seenInDoc.add(dedupeKey);
     findings.push({
@@ -448,6 +609,7 @@ export function auditSingleDocument(params: {
       message,
       suggestion,
       fixable,
+      docTier,
       defaultOn: true,
     });
   };
@@ -529,6 +691,13 @@ export function auditSingleDocument(params: {
               ? pkgScripts.allScriptsUnion
               : getAllowedScriptsForDoc(doc.relPath, pkgScripts, inv.cdDir);
           if (!allowed.has(inv.script)) {
+            if (
+              inv.isImplicitBareSubcommand &&
+              (pkgScripts.declaredDepBins.has(inv.script.toLowerCase()) ||
+                COMMON_CLI_BINS.has(inv.script.toLowerCase()))
+            ) {
+              continue;
+            }
             pushFinding(
               'D-01',
               'high',
@@ -591,6 +760,13 @@ export function auditSingleDocument(params: {
               ? pkgScripts.allScriptsUnion
               : getAllowedScriptsForDoc(doc.relPath, pkgScripts, inv.cdDir);
           if (!allowed.has(inv.script)) {
+            if (
+              inv.isImplicitBareSubcommand &&
+              (pkgScripts.declaredDepBins.has(inv.script.toLowerCase()) ||
+                COMMON_CLI_BINS.has(inv.script.toLowerCase()))
+            ) {
+              continue;
+            }
             pushFinding(
               'D-01',
               'high',
@@ -611,6 +787,7 @@ export function auditSingleDocument(params: {
         if (inventory.isTemplateRepo && /template|scaffold|skeleton/i.test(span)) {
           continue;
         }
+        const cleanRel = toPosixRelPath(stripPathLineAnchor(span));
         if (!doesRepoPathExist(span, doc.relPath, inventory)) {
           // D-08a check first if pointing into archive
           if (primaryHarness && /(?:^|\/)(?:archive|archived|deprecated|obsolete)\//i.test(span)) {
@@ -619,20 +796,24 @@ export function auditSingleDocument(params: {
               'medium',
               ln.lineNumber,
               ln.headingSlug,
-              `archive-ref:${toPosixRelPath(span)}`,
+              `archive-ref:${cleanRel}`,
               'Active Harness Penetrates Archive/Deprecated Directory',
               `Active harness '${doc.relPath}' references archived/deprecated path '${span}'.`
             );
           } else if (!lineHasGitignoreOrConditionalPath) {
+            const renamed = resolveRenamedPath(span, doc.relPath, tombstone.renamedFiles);
             pushFinding(
               'D-01',
               'high',
               ln.lineNumber,
               ln.headingSlug,
-              `path:${toPosixRelPath(span)}`,
+              `path:${cleanRel}`,
               'Dead File Path Referenced in Harness/Docs',
               `Path \`${span}\` referenced in '${doc.relPath}' does not exist in the repository.`,
-              `Update or remove dead path \`${span}\`.`
+              renamed
+                ? `Update stale path '${renamed.oldRel}' -> '${renamed.newRel}' (detected via git mv). Renamed in git to '${renamed.newRel}'.`
+                : `Update or remove dead path \`${span}\`.`,
+              Boolean(renamed)
             );
           }
         } else if (
@@ -644,7 +825,7 @@ export function auditSingleDocument(params: {
             'medium',
             ln.lineNumber,
             ln.headingSlug,
-            `archive-ref:${toPosixRelPath(span)}`,
+            `archive-ref:${cleanRel}`,
             'Active Harness Penetrates Archive/Deprecated Directory',
             `Active harness '${doc.relPath}' feeds archived/deprecated document '${span}' into live agent context.`,
             'Remove direct archive reference from active AI harness.'
@@ -720,15 +901,20 @@ export function auditSingleDocument(params: {
       }
 
       if (!doesRepoPathExist(targetNoHash, doc.relPath, inventory)) {
+        const cleanLinkRel = toPosixRelPath(stripPathLineAnchor(targetNoHash));
+        const renamed = resolveRenamedPath(targetNoHash, doc.relPath, tombstone.renamedFiles);
         pushFinding(
           'D-07a',
           'high',
           ln.lineNumber,
           ln.headingSlug,
-          `link:${toPosixRelPath(targetNoHash)}`,
+          `link:${cleanLinkRel}`,
           'Broken Local Relative Markdown Link',
           `Markdown link target '${rawTarget}' in '${doc.relPath}' does not exist.`,
-          `Fix or remove broken relative link '${rawTarget}'.`
+          renamed
+            ? `Update broken link '${rawTarget}' -> '${renamed.newRel}' (detected via git mv). Renamed in git to '${renamed.newRel}'.`
+            : `Fix or remove broken relative link '${rawTarget}'.`,
+          Boolean(renamed)
         );
       }
     }

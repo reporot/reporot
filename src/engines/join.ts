@@ -15,6 +15,7 @@ export interface CausalWasteJoinReport {
   entries: ProvenCausalBurnEntry[];
   totalProvenBurnTokens: number;
   totalProvenBurnUsd: number;
+  uniqueFailedCallsCount: number;
 }
 
 /**
@@ -29,12 +30,16 @@ export function computeCausalWasteJoin(params: {
 }): CausalWasteJoinReport {
   const { findings, failedToolExecutions } = params;
   if (findings.length === 0 || failedToolExecutions.length === 0) {
-    return { entries: [], totalProvenBurnTokens: 0, totalProvenBurnUsd: 0 };
+    return {
+      entries: [],
+      totalProvenBurnTokens: 0,
+      totalProvenBurnUsd: 0,
+      uniqueFailedCallsCount: 0,
+    };
   }
 
   const entries: ProvenCausalBurnEntry[] = [];
-  let totalProvenBurnTokens = 0;
-  let totalProvenBurnUsd = 0;
+  const uniqueMatchedFailures = new Set<FailedToolExecution>();
 
   for (const f of findings) {
     if (f.ruleId !== 'D-01' && f.ruleId !== 'D-02' && f.ruleId !== 'D-07a') continue;
@@ -94,8 +99,9 @@ export function computeCausalWasteJoin(params: {
       const burnedTokens = matchedFailures.reduce((acc, m) => acc + m.wastedTokens, 0);
       const burnedUsd = matchedFailures.reduce((acc, m) => acc + m.wastedUsd, 0);
 
-      totalProvenBurnTokens += burnedTokens;
-      totalProvenBurnUsd += burnedUsd;
+      for (const m of matchedFailures) {
+        uniqueMatchedFailures.add(m);
+      }
 
       entries.push({
         finding: f,
@@ -109,11 +115,19 @@ export function computeCausalWasteJoin(params: {
     }
   }
 
+  let totalProvenBurnTokens = 0;
+  let totalProvenBurnUsd = 0;
+  for (const m of uniqueMatchedFailures) {
+    totalProvenBurnTokens += m.wastedTokens;
+    totalProvenBurnUsd += m.wastedUsd;
+  }
+
   entries.sort((a, b) => b.burnedApiEqUsd - a.burnedApiEqUsd);
 
   return {
     entries,
     totalProvenBurnTokens,
     totalProvenBurnUsd: Number(totalProvenBurnUsd.toFixed(4)),
+    uniqueFailedCallsCount: uniqueMatchedFailures.size,
   };
 }

@@ -40,6 +40,7 @@ export interface Finding {
   message: string;
   suggestion?: string;
   fixable?: boolean;
+  docTier?: 'harness' | 'secondary';
   defaultOn: boolean;
 }
 
@@ -167,7 +168,7 @@ export function buildBaselineFile(findings: Finding[], nowIso = new Date().toISO
   entries.sort((a, b) => a.fingerprint.localeCompare(b.fingerprint));
   return {
     schemaVersion: 1,
-    generatedBy: 'reporot@1.1.0',
+    generatedBy: 'reporot@1.2.0',
     createdAt: nowIso,
     entries,
   };

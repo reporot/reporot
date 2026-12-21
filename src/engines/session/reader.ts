@@ -902,6 +902,8 @@ export async function readRepoSessionsStreaming(params: {
   files: Array<{ agent: AgentKind; filePath: string }>;
   target: RepoAttributionTarget;
   sinceCutoffMs: number;
+  /** Optional streaming callback invoked as each matched session finishes; avoids retaining all sessions in memory. */
+  onSession?: (session: MatchedSessionLog) => void;
   onProgress?: (info: {
     probedFiles: number;
     totalFiles: number;
@@ -1005,7 +1007,7 @@ export async function readRepoSessionsStreaming(params: {
       const sessionId =
         detectedSessionId ?? path.basename(item.filePath).replace(/\.jsonl(?:\.zst)?$/i, '');
 
-      sessions.push({
+      const sessionLog: MatchedSessionLog = {
         agent: item.agent,
         filePath: item.filePath,
         sessionId,
@@ -1013,7 +1015,12 @@ export async function readRepoSessionsStreaming(params: {
         isSubagentFile,
         mtimeMs: st.mtimeMs,
         events,
-      });
+      };
+      if (params.onSession) {
+        params.onSession(sessionLog);
+      } else {
+        sessions.push(sessionLog);
+      }
       continue;
     }
 
@@ -1048,7 +1055,7 @@ export async function readRepoSessionsStreaming(params: {
       const sessionId =
         detectedSessionId ?? path.basename(item.filePath).replace(/\.jsonl(?:\.zst)?$/i, '');
 
-      sessions.push({
+      const sessionLog: MatchedSessionLog = {
         agent: item.agent,
         filePath: item.filePath,
         sessionId,
@@ -1056,7 +1063,12 @@ export async function readRepoSessionsStreaming(params: {
         isSubagentFile,
         mtimeMs: st.mtimeMs,
         events,
-      });
+      };
+      if (params.onSession) {
+        params.onSession(sessionLog);
+      } else {
+        sessions.push(sessionLog);
+      }
     } finally {
       await fd.close();
     }

@@ -197,11 +197,15 @@ function printSessionSection(report: SessionForensicsReport): void {
   console.log(
     `Sessions matched: ${report.matchedSessionsCount} (Claude: ${report.claudeSessionsCount}, Codex: ${report.codexSessionsCount}, Turns: ${report.totalTurnsCount})`
   );
-  console.log(`Claude Reference: ${report.claudeQuotaReferenceText}`);
-  if (report.codexSessionsCount > 0 || report.codexNativePrimaryUsedPercent > 0) {
-    console.log(
-      `Codex Native Quota Burn: ${report.codexNativePrimaryUsedPercent.toFixed(1)}% primary window used_percent`
-    );
+  if (report.claudeSessionsCount === 0 && report.codexSessionsCount > 0) {
+    console.log(`Quota Reference: ${report.claudeQuotaReferenceText}`);
+  } else {
+    console.log(`Claude Reference: ${report.claudeQuotaReferenceText}`);
+    if (report.codexSessionsCount > 0 || report.codexNativePrimaryUsedPercent > 0) {
+      console.log(
+        `Codex Native Quota Burn: ${report.codexNativePrimaryUsedPercent.toFixed(1)}% primary window used_percent`
+      );
+    }
   }
   if (report.timingsMs) {
     const t = report.timingsMs;
@@ -312,7 +316,7 @@ function printCausalSection(join: CausalWasteJoinReport): void {
 }
 
 function printHelp(): void {
-  console.log(`RepoRot v1.1.0 — Stop AI Harness Rot & Stale Repo Contracts.
+  console.log(`RepoRot v1.2.0 — Stop AI Harness Rot & Stale Repo Contracts.
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
@@ -372,7 +376,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     return 0;
   }
   if (args.subcommand === 'version') {
-    console.log('1.1.0');
+    console.log('1.2.0');
     return 0;
   }
 
@@ -469,20 +473,18 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     }
 
     if (args.subcommand === 'card') {
-      const [sessionReport, docsReport] = await Promise.all([
-        scanRepoSessions({
-          repoPath: args.targetPath,
-          agents: args.agents,
-          sinceDays: args.sinceDays,
-          plan: args.plan,
-          onProgress: (msg) => progress.update(msg),
-        }),
-        auditRepoDocs({
-          repoPath: args.targetPath,
-          strict: args.strict,
-          onProgress: (msg) => progress.update(msg),
-        }),
-      ]);
+      const sessionReport = await scanRepoSessions({
+        repoPath: args.targetPath,
+        agents: args.agents,
+        sinceDays: args.sinceDays,
+        plan: args.plan,
+        onProgress: (msg) => progress.update(msg),
+      });
+      const docsReport = await auditRepoDocs({
+        repoPath: args.targetPath,
+        strict: args.strict,
+        onProgress: (msg) => progress.update(msg),
+      });
       progress.clear();
       const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
       const join = computeCausalWasteJoin({
@@ -503,21 +505,19 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       return 0;
     }
 
-    // 'default' or 'all': Engine 1 + Engine 2 + Causal Waste Join + 4-line Exposed Contract Teaser
-    const [sessionReport, docsReport] = await Promise.all([
-      scanRepoSessions({
-        repoPath: args.targetPath,
-        agents: args.agents,
-        sinceDays: args.sinceDays,
-        plan: args.plan,
-        onProgress: (msg) => progress.update(msg),
-      }),
-      auditRepoDocs({
-        repoPath: args.targetPath,
-        strict: args.strict,
-        onProgress: (msg) => progress.update(msg),
-      }),
-    ]);
+    // 'default' or 'all': Engine 1 -> Engine 2 sequentially (lower Peak RSS) + Causal Waste Join + 4-line Teaser
+    const sessionReport = await scanRepoSessions({
+      repoPath: args.targetPath,
+      agents: args.agents,
+      sinceDays: args.sinceDays,
+      plan: args.plan,
+      onProgress: (msg) => progress.update(msg),
+    });
+    const docsReport = await auditRepoDocs({
+      repoPath: args.targetPath,
+      strict: args.strict,
+      onProgress: (msg) => progress.update(msg),
+    });
     progress.clear();
     const causalJoin = computeCausalWasteJoin({
       findings: docsReport.findings,

@@ -15,6 +15,7 @@ import {
 import {
   discoverSafeRepoInventory,
   isActiveDocOrHarnessFile,
+  isPrimaryHarnessFile,
   parseMarkdownDocument,
   readSafeTextFile,
   type ParsedMarkdownDoc,
@@ -55,6 +56,7 @@ export interface DocsAuditReport {
   skippedOversizedOrBinary: number;
   tombstoneSkippedShallow: boolean;
   tombstoneNote?: string;
+  renamedFiles?: Record<string, string>;
   exposedSurface: ExposedContractSurface;
   timingsMs?: DocsTimingsMs;
 }
@@ -69,17 +71,33 @@ export interface AuditRepoDocsOptions {
 
 /**
  * Measure the repository's real Exposed Contract Surface (for the 4-line CLI conversion teaser).
+ * Uses O(1) hash lookups against pre-extracted document word tokens (zero O(Exports * DocBytes) scans).
  */
 export function measureExposedContractSurface(
   inventory: RepoInventory,
-  parsedDocs: ParsedMarkdownDoc[]
+  parsedDocs: ParsedMarkdownDoc[],
+  precomputedDocWords?: ReadonlySet<string>
 ): ExposedContractSurface {
   const exportedSymbols = new Set<string>();
   const envVars = new Set<string>();
   const flagsAndRoutes = new Set<string>();
   let typedSchemaFieldsCount = 0;
 
-  const docTextCombined = parsedDocs.map((d) => d.rawText).join('\n');
+  let docWordsSet: ReadonlySet<string>;
+  if (precomputedDocWords) {
+    docWordsSet = precomputedDocWords;
+  } else {
+    const words = new Set<string>();
+    const wordRe = /[A-Za-z_$][A-Za-z0-9_$]{3,}/g;
+    for (const d of parsedDocs) {
+      wordRe.lastIndex = 0;
+      let wm: RegExpExecArray | null;
+      while ((wm = wordRe.exec(d.rawText)) !== null) {
+        words.add(wm[0]);
+      }
+    }
+    docWordsSet = words;
+  }
 
   for (const file of inventory.safeFiles) {
     if (/^(?:benchmark|tests?|__tests__|node_modules|dist|site)\//i.test(file.relPath)) continue;
@@ -114,10 +132,26 @@ export function measureExposedContractSurface(
       let m: RegExpExecArray | null;
       while ((m = expRe.exec(content)) !== null) exportedSymbols.add(m[1]);
 
-      const zodRe = /\bz\.object\s*\(\s*\{([\s\S]*?)\}\s*\)/g;
-      while ((m = zodRe.exec(content)) !== null) {
-        const props = m[1].match(/^\s*[A-Za-z_$][A-Za-z0-9_$]*\s*:/gm);
-        if (props) typedSchemaFieldsCount += props.length;
+      if (content.includes('.object')) {
+        const zodStartRe = /\bz\.object\s*\(\s*\{/g;
+        let zm: RegExpExecArray | null;
+        while ((zm = zodStartRe.exec(content)) !== null) {
+          const bodyStart = zm.index + zm[0].length;
+          const limit = Math.min(content.length, bodyStart + 8192);
+          let depth = 1;
+          let pos = bodyStart;
+          while (pos < limit && depth > 0) {
+            const ch = content.charCodeAt(pos);
+            if (ch === 123 /* { */) depth++;
+            else if (ch === 125 /* } */) depth--;
+            pos++;
+          }
+          if (depth === 0) {
+            const body = content.slice(bodyStart, pos - 1);
+            const props = body.match(/^\s*[A-Za-z_$][A-Za-z0-9_$]*\s*:/gm);
+            if (props) typedSchemaFieldsCount += props.length;
+          }
+        }
       }
     } else if (ext === '.py') {
       const pyRe = /^(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)/gm;
@@ -154,15 +188,15 @@ export function measureExposedContractSurface(
     while ((rm = routeRe.exec(content)) !== null) flagsAndRoutes.add(rm[1]);
 
     // Prisma / SQL / OpenAPI schema fields
-    if (ext === '.prisma') {
-      const modelRe = /\bmodel\s+\w+\s*\{([\s\S]*?)\}/g;
+    if (ext === '.prisma' && content.includes('model ')) {
+      const modelRe = /\bmodel\s+\w+\s*\{([^}]{0,16384})\}/g;
       let mm: RegExpExecArray | null;
       while ((mm = modelRe.exec(content)) !== null) {
         const lines = mm[1].split('\n').filter((l) => /^\s*[A-Za-z]\w*\s+\w+/.test(l));
         typedSchemaFieldsCount += lines.length;
       }
-    } else if (ext === '.sql') {
-      const createRe = /\bCREATE\s+TABLE\b[\s\S]*?\(([\s\S]*?)\);/gi;
+    } else if (ext === '.sql' && /create\s+table/i.test(content)) {
+      const createRe = /\bCREATE\s+TABLE\b[^(;]{0,256}\(([^;]{0,16384})\)\s*;/gi;
       let sm: RegExpExecArray | null;
       while ((sm = createRe.exec(content)) !== null) {
         const cols = sm[1]
@@ -178,7 +212,7 @@ export function measureExposedContractSurface(
 
   let docReferencedSymbolsCount = 0;
   for (const sym of exportedSymbols) {
-    if (sym.length >= 4 && docTextCombined.includes(sym)) {
+    if (sym.length >= 4 && docWordsSet.has(sym)) {
       docReferencedSymbolsCount++;
     }
   }
@@ -219,17 +253,22 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
 
   options.onProgress?.(`Engine 2: parsing active Markdown & AI harness files (${inventory.safeFiles.length} repo files)...`);
   const parsedDocs: ParsedMarkdownDoc[] = [];
+  const docWordsSet = new Set<string>();
   const docIdentifiers = new Set<string>();
-  const docIdentRe = /\b([A-Za-z_$][A-Za-z0-9_$]{5,})\b/g;
+  const docWordRe = /[A-Za-z_$][A-Za-z0-9_$]{3,}/g;
   for (const file of inventory.safeFiles) {
     if (!isActiveDocOrHarnessFile(file.relPath)) continue;
     const content = readSafeTextFile(file, inventory);
     if (content === null) continue;
     parsedDocs.push(parseMarkdownDocument(file.relPath, content));
-    docIdentRe.lastIndex = 0;
-    let im: RegExpExecArray | null;
-    while ((im = docIdentRe.exec(content)) !== null) {
-      docIdentifiers.add(im[1]);
+    docWordRe.lastIndex = 0;
+    let wm: RegExpExecArray | null;
+    while ((wm = docWordRe.exec(content)) !== null) {
+      const word = wm[0];
+      docWordsSet.add(word);
+      if (word.length >= 6) {
+        docIdentifiers.add(word);
+      }
     }
   }
   const tAfterDocParse = performance.now();
@@ -253,6 +292,11 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
 
   // Cross-document D-11 rule
   const d11Findings = detectCrossAgentHarnessConflicts(parsedDocs);
+  for (const f of d11Findings) {
+    if (!f.docTier) {
+      f.docTier = isPrimaryHarnessFile(f.file) || f.file === 'README.md' ? 'harness' : 'secondary';
+    }
+  }
   rawFindings.push(...d11Findings);
 
   // Deterministic ordering by file -> line -> ruleId -> entity
@@ -281,15 +325,20 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
   );
   const tAfterRules = performance.now();
 
+  const auditedDocFiles = parsedDocs.map((d) => d.relPath);
+  const auditedDocsCount = parsedDocs.length;
+  // Release parsed doc AST/text buffers before measuring contract surface so Peak RSS stays minimal
+  parsedDocs.length = 0;
+
   options.onProgress?.('Engine 2: measuring exposed contract surface...');
-  const exposedSurface = measureExposedContractSurface(inventory, parsedDocs);
+  const exposedSurface = measureExposedContractSurface(inventory, parsedDocs, docWordsSet);
   const tEnd = performance.now();
 
   return {
     repoRoot: inventory.realRepoRoot,
     safeFilesCount: inventory.safeFiles.length,
-    auditedDocsCount: parsedDocs.length,
-    auditedDocFiles: parsedDocs.map((d) => d.relPath),
+    auditedDocsCount,
+    auditedDocFiles,
     findings: active,
     allFindingsBeforeBaseline,
     baselineSuppressedCount: suppressedCount,
@@ -297,6 +346,7 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
     skippedOversizedOrBinary: inventory.skippedOversizedOrBinary,
     tombstoneSkippedShallow: tombstone.skippedDueToShallowClone,
     tombstoneNote: tombstone.shallowNote,
+    renamedFiles: Object.fromEntries(tombstone.renamedFiles),
     exposedSurface,
     timingsMs: {
       inventoryMs: Number((tAfterInventory - t0).toFixed(1)),

@@ -30,14 +30,30 @@ export interface RepoInventory {
 
 const IGNORED_WALK_DIRS = new Set([
   '.git',
+  '.worktrees',
+  'worktrees',
+  '.claude',
   'node_modules',
   'dist',
   'build',
+  'out',
   '.next',
+  '.nuxt',
+  '.svelte-kit',
+  '.turbo',
+  '.output',
+  '.cache',
   'coverage',
   '.wrangler',
   'reporot-fixes',
+  'vendor',
+  'target',
+  '.venv',
+  'venv',
+  '__pycache__',
 ]);
+
+const MAX_NON_GIT_WALK_FILES = 10_000;
 
 /**
  * Discover repository files safely enforcing all 4 Host Security Defenses:
@@ -73,9 +89,9 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
   }
 
   if (!gitSucceeded) {
-    // Fallback pure-fs directory walk rejecting symlinks
+    // Fallback pure-fs directory walk rejecting symlinks, nested Git repos, and capping file count
     const stack = [''];
-    while (stack.length > 0) {
+    while (stack.length > 0 && candidateRelPaths.length < MAX_NON_GIT_WALK_FILES) {
       const relDir = stack.pop()!;
       const absDir = relDir ? path.join(realRepoRoot, relDir) : realRepoRoot;
       let entries: fs.Dirent[];
@@ -84,7 +100,11 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
       } catch {
         continue;
       }
+      if (relDir !== '' && entries.some((e) => e.name === '.git')) {
+        continue;
+      }
       for (const entry of entries) {
+        if (candidateRelPaths.length >= MAX_NON_GIT_WALK_FILES) break;
         if (entry.isSymbolicLink()) continue;
         if (relDir === '.claude' && entry.name === 'worktrees') continue;
         const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
