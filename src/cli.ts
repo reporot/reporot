@@ -1,0 +1,432 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  BRAND_WATERMARK,
+  CANONICAL_SITE_URL,
+  type Finding,
+  type Severity,
+} from './protocol/index.js';
+import {
+  scanRepoSessions,
+  type AgentKind,
+  type SessionForensicsReport,
+} from './engines/session/index.js';
+import {
+  auditRepoDocs,
+  type DocsAuditReport,
+  type ExposedContractSurface,
+} from './engines/docs/index.js';
+import { computeCausalWasteJoin, type CausalWasteJoinReport } from './engines/join.js';
+import { renderForensicsSvgCard } from './card/svg.js';
+import { runSafeFixes } from './fix/index.js';
+import { runInitCi } from './init-ci.js';
+import { runLexicalDiffHook } from './diff.js';
+
+interface ParsedCliArgs {
+  subcommand: 'default' | 'scan' | 'docs' | 'diff' | 'init-ci' | 'all' | 'fix' | 'card' | 'help' | 'version';
+  targetPath: string;
+  baseRef?: string;
+  agents: AgentKind[];
+  sinceDays: number;
+  plan: string;
+  strict: boolean;
+  json: boolean;
+  ci: boolean;
+  failOn?: 'high' | 'critical';
+  dryRun: boolean;
+  apply: boolean;
+  outPath: string;
+  redact: 'none' | 'strict';
+}
+
+function parseSinceDays(raw?: string): number {
+  if (!raw) return 30;
+  const m = /^(\d+)\s*([dhm])?$/i.exec(raw.trim());
+  if (!m) return 30;
+  const n = Number(m[1]);
+  const unit = (m[2] ?? 'd').toLowerCase();
+  if (unit === 'h') return Math.max(0.04, n / 24);
+  if (unit === 'm') return Math.max(0.001, n / 1440);
+  return Math.max(1, n);
+}
+
+export function parseCliArgs(argv: string[]): ParsedCliArgs {
+  const knownSubs = new Set([
+    'scan',
+    'docs',
+    'diff',
+    'init-ci',
+    'all',
+    'fix',
+    'card',
+    'help',
+    '--help',
+    '-h',
+    'version',
+    '--version',
+    '-v',
+  ]);
+
+  let subcommand: ParsedCliArgs['subcommand'] = 'default';
+  let idx = 0;
+
+  if (argv.length > 0 && knownSubs.has(argv[0])) {
+    const first = argv[0];
+    if (first === 'help' || first === '--help' || first === '-h') subcommand = 'help';
+    else if (first === 'version' || first === '--version' || first === '-v') subcommand = 'version';
+    else subcommand = first as ParsedCliArgs['subcommand'];
+    idx = 1;
+  }
+
+  let positional: string | undefined;
+  let agents: AgentKind[] = ['claude', 'codex'];
+  let sinceDays = 30;
+  let plan = 'auto';
+  let strict = false;
+  let json = false;
+  let ci = false;
+  let failOn: 'high' | 'critical' | undefined;
+  let dryRun = true;
+  let apply = false;
+  let outPath = './reporot-card.svg';
+  let redact: 'none' | 'strict' = 'none';
+
+  while (idx < argv.length) {
+    const arg = argv[idx];
+    if (arg === '--help' || arg === '-h') {
+      subcommand = 'help';
+      idx++;
+    } else if (arg === '--version' || arg === '-v') {
+      subcommand = 'version';
+      idx++;
+    } else if (arg === '--agent' && argv[idx + 1]) {
+      const parts = argv[idx + 1]
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter((s): s is AgentKind => s === 'claude' || s === 'codex');
+      if (parts.length > 0) agents = parts;
+      idx += 2;
+    } else if (arg === '--since' && argv[idx + 1]) {
+      sinceDays = parseSinceDays(argv[idx + 1]);
+      idx += 2;
+    } else if (arg === '--plan' && argv[idx + 1]) {
+      plan = argv[idx + 1];
+      idx += 2;
+    } else if (arg === '--strict') {
+      strict = true;
+      idx++;
+    } else if (arg === '--json') {
+      json = true;
+      idx++;
+    } else if (arg === '--ci') {
+      ci = true;
+      idx++;
+    } else if (arg === '--fail-on' && argv[idx + 1]) {
+      const v = argv[idx + 1].toLowerCase();
+      if (v === 'high' || v === 'critical') failOn = v;
+      idx += 2;
+    } else if (arg === '--dry-run') {
+      dryRun = true;
+      idx++;
+    } else if (arg === '--apply') {
+      apply = true;
+      dryRun = false;
+      idx++;
+    } else if (arg === '--out' && argv[idx + 1]) {
+      outPath = argv[idx + 1];
+      idx += 2;
+    } else if (arg === '--redact' && argv[idx + 1]) {
+      redact = argv[idx + 1].toLowerCase() === 'strict' ? 'strict' : 'none';
+      idx += 2;
+    } else if (!arg.startsWith('-') && !positional) {
+      positional = arg;
+      idx++;
+    } else {
+      idx++;
+    }
+  }
+
+  return {
+    subcommand,
+    targetPath: subcommand === 'diff' ? process.cwd() : path.resolve(positional ?? process.cwd()),
+    baseRef: subcommand === 'diff' ? positional ?? 'origin/main' : undefined,
+    agents,
+    sinceDays,
+    plan,
+    strict,
+    json,
+    ci,
+    failOn,
+    dryRun,
+    apply,
+    outPath,
+    redact,
+  };
+}
+
+/**
+ * Render the exact 4-line Exposed Contract Surface Teaser at the end of CLI output (v3.2 Spec 2.1.5).
+ */
+export function formatExposedContractTeaser(surface: ExposedContractSurface): string {
+  return [
+    `┌─ Exposed Contract Surface (Unguarded by L1 Existence Checks) ─────────────────`,
+    `│ Measured in this repo: ${surface.exportedSymbolsCount} public exports (${surface.docReferencedSymbolsCount} in docs) · ${surface.envVarsCount} env vars · ${surface.cliFlagsAndRoutesCount} CLI flags/routes · ${surface.typedSchemaFieldsCount} schema fields`,
+    `│ L1 checks dead files/scripts; @reporot/pro silently blocks breaking arity, env, route & schema drift on every PR.`,
+    `└─ Run \`npx reporot init-ci\` or visit ${CANONICAL_SITE_URL}  (${BRAND_WATERMARK})`,
+  ].join('\n');
+}
+
+function shouldFailCi(findings: Finding[], failOn?: 'high' | 'critical', ci?: boolean): boolean {
+  if (!failOn && !ci) return false;
+  const threshold = failOn ?? 'high';
+  const highSet = new Set<Severity>(
+    threshold === 'critical' ? ['critical'] : ['critical', 'high']
+  );
+  return findings.some((f) => highSet.has(f.severity));
+}
+
+function printSessionSection(report: SessionForensicsReport): void {
+  console.log(`\n=== Engine 1: AI Coding Quota & Waste Forensics (${report.sinceDays}d) ===`);
+  console.log(`Headline: ${report.headlineMetric}`);
+  console.log(
+    `Sessions matched: ${report.matchedSessionsCount} (Claude: ${report.claudeSessionsCount}, Codex: ${report.codexSessionsCount}, Turns: ${report.totalTurnsCount})`
+  );
+  console.log(`Claude Reference: ${report.claudeQuotaReferenceText}`);
+  if (report.codexSessionsCount > 0 || report.codexNativePrimaryUsedPercent > 0) {
+    console.log(
+      `Codex Native Quota Burn: ${report.codexNativePrimaryUsedPercent.toFixed(1)}% primary window used_percent`
+    );
+  }
+  for (const rule of Object.values(report.rules)) {
+    if (rule.wastedApiEqUsd <= 0 && rule.occurrences === 0) continue;
+    console.log(
+      `  [${rule.ruleId}] ${rule.title} (${rule.confidence}): $${rule.wastedApiEqUsd.toFixed(2)} (${rule.wastedTokens.toLocaleString()} tok, ${rule.occurrences}x)`
+    );
+    for (const d of rule.details) {
+      console.log(`         - ${d}`);
+    }
+    if (rule.recommendation) {
+      console.log(`         * Tip: ${rule.recommendation}`);
+    }
+  }
+}
+
+function printDocsSection(report: DocsAuditReport): void {
+  console.log(
+    `\n=== Engine 2: Documentation & AI Harness Rot Audit (${report.auditedDocsCount} files) ===`
+  );
+  if (report.tombstoneSkippedShallow && report.tombstoneNote) {
+    console.log(`Note: ${report.tombstoneNote}`);
+  }
+  if (report.baselineSuppressedCount > 0) {
+    console.log(
+      `Baseline ratchet suppressed ${report.baselineSuppressedCount} frozen legacy finding(s).`
+    );
+  }
+  if (report.findings.length === 0) {
+    console.log('✓ 0 active documentation or AI harness rot findings detected.');
+    return;
+  }
+  for (const f of report.findings) {
+    console.log(
+      `  [${f.ruleId}] (${f.severity.toUpperCase()}) ${f.file}:${f.line} — ${f.message} [fp:${f.fingerprint}]`
+    );
+    if (f.suggestion) {
+      console.log(`         Fix: ${f.suggestion}`);
+    }
+  }
+}
+
+function printCausalSection(join: CausalWasteJoinReport): void {
+  if (join.entries.length === 0) return;
+  console.log(
+    `\n=== 🔥 Proven Harness-to-Quota Burn ($${join.totalProvenBurnUsd.toFixed(2)} API-eq / ${join.totalProvenBurnTokens.toLocaleString()} tokens) ===`
+  );
+  for (const entry of join.entries) {
+    console.log(
+      `  🔥 ${entry.finding.file}:${entry.finding.line} [${entry.finding.ruleId}] '${entry.matchedEntity}' -> triggered ${entry.failedCallsCount} failed ${entry.sampleToolNames.join('/')} call(s) across ${entry.affectedSessionsCount} session(s) ($${entry.burnedApiEqUsd.toFixed(2)})`
+    );
+  }
+}
+
+function printHelp(): void {
+  console.log(`RepoRot v1.0.0 — Stop AI Harness Rot & Stale Repo Contracts.
+
+Usage:
+  npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
+  npx reporot scan [--agent claude,codex] [--since 30d] [--plan auto|pro|max|ultra|api]
+  npx reporot docs [path] [--strict]     Run $0-token Harness & Docs Rot Audit (D-01..D-11)
+  npx reporot diff [base=origin/main]    Check doc-referenced symbols touched in branch diff
+  npx reporot init-ci [path]             Generate GitHub workflow YAML + freeze .reporot-baseline.json
+  npx reporot all  [path] [--json] [--ci] [--fail-on high|critical]
+  npx reporot fix  [path] [--dry-run] [--apply]
+  npx reporot card [path] [--out ./reporot-card.svg] [--redact strict]
+
+${BRAND_WATERMARK}`);
+}
+
+export async function runCli(argv = process.argv.slice(2)): Promise<number> {
+  const args = parseCliArgs(argv);
+
+  if (args.subcommand === 'help') {
+    printHelp();
+    return 0;
+  }
+  if (args.subcommand === 'version') {
+    console.log('1.0.0');
+    return 0;
+  }
+
+  if (args.subcommand === 'scan') {
+    const sessionReport = await scanRepoSessions({
+      repoPath: args.targetPath,
+      agents: args.agents,
+      sinceDays: args.sinceDays,
+      plan: args.plan,
+    });
+    if (args.json) {
+      console.log(JSON.stringify(sessionReport, null, 2));
+    } else {
+      printSessionSection(sessionReport);
+      console.log(`\n${BRAND_WATERMARK}`);
+    }
+    return 0;
+  }
+
+  if (args.subcommand === 'docs') {
+    const docsReport = await auditRepoDocs({
+      repoPath: args.targetPath,
+      strict: args.strict,
+    });
+    if (args.json) {
+      console.log(JSON.stringify(docsReport, null, 2));
+    } else {
+      printDocsSection(docsReport);
+      console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+    }
+    return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
+  }
+
+  if (args.subcommand === 'diff') {
+    const diffReport = await runLexicalDiffHook(args.targetPath, args.baseRef);
+    const docsReport = await auditRepoDocs({ repoPath: args.targetPath, strict: args.strict });
+    if (args.json) {
+      console.log(JSON.stringify({ diff: diffReport, exposedSurface: docsReport.exposedSurface }, null, 2));
+    } else {
+      console.log(
+        `Diff (${diffReport.baseRef}...HEAD): ${diffReport.changedFilesCount} changed file(s), ${diffReport.touchedDocReferencedSymbols.length} doc-referenced symbol(s) touched (${diffReport.docsUpdatedInBranchCount} doc file(s) updated).`
+      );
+      if (diffReport.touchedDocReferencedSymbols.length > 0) {
+        console.log(`Touched symbols in docs: ${diffReport.touchedDocReferencedSymbols.join(', ')}`);
+      }
+      console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+    }
+    return 0;
+  }
+
+  if (args.subcommand === 'init-ci') {
+    const res = await runInitCi(args.targetPath);
+    if (args.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`✓ Frozen ${res.frozenFindingsCount} baseline finding(s) -> ${res.baselinePath}`);
+      console.log(`✓ Created GitHub Actions PR gate workflow -> ${res.workflowPath}`);
+      console.log(`Next: add REPOROT_LICENSE_TOKEN in GitHub Secrets (${CANONICAL_SITE_URL}/portal) to unlock @reporot/pro L2 AST contract checks.`);
+    }
+    return 0;
+  }
+
+  if (args.subcommand === 'fix') {
+    const res = await runSafeFixes({ repoPath: args.targetPath, apply: args.apply });
+    if (args.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(
+        `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
+      );
+    }
+    return 0;
+  }
+
+  if (args.subcommand === 'card') {
+    const [sessionReport, docsReport] = await Promise.all([
+      scanRepoSessions({
+        repoPath: args.targetPath,
+        agents: args.agents,
+        sinceDays: args.sinceDays,
+        plan: args.plan,
+      }),
+      auditRepoDocs({ repoPath: args.targetPath, strict: args.strict }),
+    ]);
+    const join = computeCausalWasteJoin({
+      findings: docsReport.findings,
+      failedToolExecutions: sessionReport.failedToolExecutions,
+    });
+    const svg = renderForensicsSvgCard({
+      repoRoot: docsReport.repoRoot,
+      sessionReport,
+      docsFindings: docsReport.findings,
+      causalJoin: join,
+      redact: args.redact,
+    });
+    const outAbs = path.resolve(args.outPath);
+    fs.writeFileSync(outAbs, svg, 'utf8');
+    console.log(`✓ Wrote forensics SVG card -> ${outAbs}`);
+    return 0;
+  }
+
+  // 'default' or 'all': Engine 1 + Engine 2 + Causal Waste Join + 4-line Exposed Contract Teaser
+  const [sessionReport, docsReport] = await Promise.all([
+    scanRepoSessions({
+      repoPath: args.targetPath,
+      agents: args.agents,
+      sinceDays: args.sinceDays,
+      plan: args.plan,
+    }),
+    auditRepoDocs({ repoPath: args.targetPath, strict: args.strict }),
+  ]);
+  const causalJoin = computeCausalWasteJoin({
+    findings: docsReport.findings,
+    failedToolExecutions: sessionReport.failedToolExecutions,
+  });
+
+  if (args.json) {
+    console.log(
+      JSON.stringify(
+        {
+          session: sessionReport,
+          docs: docsReport,
+          causalJoin,
+        },
+        null,
+        2
+      )
+    );
+  } else {
+    printSessionSection(sessionReport);
+    printDocsSection(docsReport);
+    printCausalSection(causalJoin);
+    console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+  }
+
+  return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
+}
+
+// Execute when invoked as CLI entry point
+const isDirectCli =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  process.argv[1] &&
+  /(?:cli\.(?:js|mjs|ts)|reporot)$/i.test(process.argv[1]);
+
+if (isDirectCli) {
+  runCli().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (err: unknown) => {
+      console.error('[reporot] Fatal error:', err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
+  );
+}

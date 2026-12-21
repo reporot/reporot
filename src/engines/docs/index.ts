@@ -1,0 +1,270 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  filterFindingsByBaseline,
+  finalizeFindings,
+  type BaselineFile,
+  type Finding,
+} from '../../protocol/index.js';
+import {
+  auditSingleDocument,
+  detectCrossAgentHarnessConflicts,
+  loadRepoPackageScripts,
+  type RawFinding,
+} from './rules.js';
+import {
+  discoverSafeRepoInventory,
+  isActiveDocOrHarnessFile,
+  parseMarkdownDocument,
+  readSafeTextFile,
+  type ParsedMarkdownDoc,
+  type RepoInventory,
+} from './scanner.js';
+import { buildTombstoneIndex, type TombstoneIndex } from './tombstone.js';
+
+export * from './scanner.js';
+export * from './tombstone.js';
+export * from './rules.js';
+
+export interface ExposedContractSurface {
+  exportedSymbolsCount: number;
+  envVarsCount: number;
+  cliFlagsAndRoutesCount: number;
+  typedSchemaFieldsCount: number;
+  docReferencedSymbolsCount: number;
+}
+
+export interface DocsAuditReport {
+  repoRoot: string;
+  auditedDocsCount: number;
+  auditedDocFiles: string[];
+  findings: Finding[];
+  allFindingsBeforeBaseline: Finding[];
+  baselineSuppressedCount: number;
+  skippedSymlinks: number;
+  skippedOversizedOrBinary: number;
+  tombstoneSkippedShallow: boolean;
+  tombstoneNote?: string;
+  exposedSurface: ExposedContractSurface;
+}
+
+export interface AuditRepoDocsOptions {
+  repoPath: string;
+  strict?: boolean;
+  respectBaseline?: boolean;
+  baselineOverride?: BaselineFile | null;
+}
+
+/**
+ * Measure the repository's real Exposed Contract Surface (for the 4-line CLI conversion teaser).
+ */
+export function measureExposedContractSurface(
+  inventory: RepoInventory,
+  parsedDocs: ParsedMarkdownDoc[]
+): ExposedContractSurface {
+  const exportedSymbols = new Set<string>();
+  const envVars = new Set<string>();
+  const flagsAndRoutes = new Set<string>();
+  let typedSchemaFieldsCount = 0;
+
+  const docTextCombined = parsedDocs.map((d) => d.rawText).join('\n');
+
+  for (const file of inventory.safeFiles) {
+    if (/^(?:benchmark|tests?|__tests__|node_modules|dist|site)\//i.test(file.relPath)) continue;
+    if (file.relPath.endsWith('.md') || file.relPath.endsWith('.mdc')) continue;
+
+    const ext = path.posix.extname(file.relPath).toLowerCase();
+    if (
+      ![
+        '.ts',
+        '.tsx',
+        '.js',
+        '.mjs',
+        '.py',
+        '.go',
+        '.rs',
+        '.prisma',
+        '.sql',
+        '.yaml',
+        '.yml',
+        '.json',
+      ].includes(ext)
+    ) {
+      continue;
+    }
+
+    const content = readSafeTextFile(file, inventory);
+    if (!content) continue;
+
+    // Exported symbols
+    if (ext === '.ts' || ext === '.tsx' || ext === '.js' || ext === '.mjs') {
+      const expRe = /\bexport\s+(?:async\s+)?(?:function|class|const|interface|type|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g;
+      let m: RegExpExecArray | null;
+      while ((m = expRe.exec(content)) !== null) exportedSymbols.add(m[1]);
+
+      const zodRe = /\bz\.object\s*\(\s*\{([\s\S]*?)\}\s*\)/g;
+      while ((m = zodRe.exec(content)) !== null) {
+        const props = m[1].match(/^\s*[A-Za-z_$][A-Za-z0-9_$]*\s*:/gm);
+        if (props) typedSchemaFieldsCount += props.length;
+      }
+    } else if (ext === '.py') {
+      const pyRe = /^(?:async\s+)?(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)/gm;
+      let m: RegExpExecArray | null;
+      while ((m = pyRe.exec(content)) !== null) {
+        if (!m[1].startsWith('_')) exportedSymbols.add(m[1]);
+      }
+    } else if (ext === '.go') {
+      const goRe = /^func\s+(?:\([^)]+\)\s*)?([A-Z][A-Za-z0-9_]*)/gm;
+      let m: RegExpExecArray | null;
+      while ((m = goRe.exec(content)) !== null) exportedSymbols.add(m[1]);
+    } else if (ext === '.rs') {
+      const rsRe = /\bpub\s+(?:async\s+|const\s+|unsafe\s+)*(?:fn|struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)/g;
+      let m: RegExpExecArray | null;
+      while ((m = rsRe.exec(content)) !== null) exportedSymbols.add(m[1]);
+    }
+
+    // Env vars
+    const envRe =
+      /(?:process\.env\.([A-Z][A-Z0-9_]{2,})|os\.(?:environ(?:\.get)?|getenv|Getenv)\s*[\[(]\s*['"]([A-Z][A-Z0-9_]{2,})['"]|env::var\s*\(\s*"([A-Z][A-Z0-9_]{2,})")/g;
+    let em: RegExpExecArray | null;
+    while ((em = envRe.exec(content)) !== null) {
+      const name = em[1] || em[2] || em[3];
+      if (name) envVars.add(name);
+    }
+
+    // CLI flags & HTTP routes
+    const flagRe = /['"](--[a-z0-9][a-z0-9-]{3,})['"]/g;
+    let fm: RegExpExecArray | null;
+    while ((fm = flagRe.exec(content)) !== null) flagsAndRoutes.add(fm[1]);
+
+    const routeRe = /\b(?:get|post|put|patch|delete|route|HandleFunc)\s*\(\s*['"]((?:GET |POST |PUT |DELETE )?\/[A-Za-z0-9_/:.-]+)['"]/g;
+    let rm: RegExpExecArray | null;
+    while ((rm = routeRe.exec(content)) !== null) flagsAndRoutes.add(rm[1]);
+
+    // Prisma / SQL / OpenAPI schema fields
+    if (ext === '.prisma') {
+      const modelRe = /\bmodel\s+\w+\s*\{([\s\S]*?)\}/g;
+      let mm: RegExpExecArray | null;
+      while ((mm = modelRe.exec(content)) !== null) {
+        const lines = mm[1].split('\n').filter((l) => /^\s*[A-Za-z]\w*\s+\w+/.test(l));
+        typedSchemaFieldsCount += lines.length;
+      }
+    } else if (ext === '.sql') {
+      const createRe = /\bCREATE\s+TABLE\b[\s\S]*?\(([\s\S]*?)\);/gi;
+      let sm: RegExpExecArray | null;
+      while ((sm = createRe.exec(content)) !== null) {
+        const cols = sm[1]
+          .split('\n')
+          .filter((l) => /^\s*["`]?[A-Za-z_]\w*["`]?\s+(?:TEXT|INT|INTEGER|VARCHAR|BOOLEAN|TIMESTAMP|UUID|BIGINT|NUMERIC|JSONB)/i.test(l));
+        typedSchemaFieldsCount += cols.length;
+      }
+    } else if (/openapi|swagger/i.test(file.relPath) && (ext === '.yaml' || ext === '.yml' || ext === '.json')) {
+      const propMatches = content.match(/^\s{6,10}[A-Za-z_][A-Za-z0-9_]*\s*:/gm);
+      if (propMatches) typedSchemaFieldsCount += propMatches.length;
+    }
+  }
+
+  let docReferencedSymbolsCount = 0;
+  for (const sym of exportedSymbols) {
+    if (sym.length >= 4 && docTextCombined.includes(sym)) {
+      docReferencedSymbolsCount++;
+    }
+  }
+
+  return {
+    exportedSymbolsCount: exportedSymbols.size,
+    envVarsCount: envVars.size,
+    cliFlagsAndRoutesCount: flagsAndRoutes.size,
+    typedSchemaFieldsCount,
+    docReferencedSymbolsCount,
+  };
+}
+
+export function loadRepoBaselineIfPresent(repoRoot: string): BaselineFile | null {
+  const baselinePath = path.join(repoRoot, '.reporot-baseline.json');
+  try {
+    const lst = fs.lstatSync(baselinePath);
+    if (lst.isSymbolicLink() || !lst.isFile() || lst.size > 2_097_152) return null;
+    const raw = JSON.parse(fs.readFileSync(baselinePath, 'utf8')) as BaselineFile;
+    if (raw && raw.schemaVersion === 1 && Array.isArray(raw.entries)) {
+      return raw;
+    }
+  } catch {
+    // no baseline file
+  }
+  return null;
+}
+
+/**
+ * Run Engine 2 ($0 Token Documentation & AI Harness Rot Audit) on a repository.
+ */
+export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<DocsAuditReport> {
+  const inventory = await discoverSafeRepoInventory(options.repoPath);
+  const pkgScripts = loadRepoPackageScripts(inventory);
+  const tombstone: TombstoneIndex = await buildTombstoneIndex(inventory);
+
+  const parsedDocs: ParsedMarkdownDoc[] = [];
+  for (const file of inventory.safeFiles) {
+    if (!isActiveDocOrHarnessFile(file.relPath)) continue;
+    const content = readSafeTextFile(file, inventory);
+    if (content === null) continue;
+    parsedDocs.push(parseMarkdownDocument(file.relPath, content));
+  }
+
+  const rawFindings: RawFinding[] = [];
+  for (const doc of parsedDocs) {
+    const docFindings = auditSingleDocument({
+      doc,
+      inventory,
+      pkgScripts,
+      tombstone,
+      strictMode: options.strict,
+    });
+    rawFindings.push(...docFindings);
+  }
+
+  // Cross-document D-11 rule
+  const d11Findings = detectCrossAgentHarnessConflicts(parsedDocs);
+  rawFindings.push(...d11Findings);
+
+  // Deterministic ordering by file -> line -> ruleId -> entity
+  rawFindings.sort((a, b) => {
+    const fc = a.file.localeCompare(b.file);
+    if (fc !== 0) return fc;
+    if (a.line !== b.line) return a.line - b.line;
+    const rc = a.ruleId.localeCompare(b.ruleId);
+    if (rc !== 0) return rc;
+    return a.entity.localeCompare(b.entity);
+  });
+
+  const allFindingsBeforeBaseline = finalizeFindings(rawFindings);
+
+  const respectBaseline = options.respectBaseline ?? true;
+  const baseline =
+    options.baselineOverride !== undefined
+      ? options.baselineOverride
+      : respectBaseline
+        ? loadRepoBaselineIfPresent(inventory.realRepoRoot)
+        : null;
+
+  const { active, suppressedCount } = filterFindingsByBaseline(
+    allFindingsBeforeBaseline,
+    baseline
+  );
+
+  const exposedSurface = measureExposedContractSurface(inventory, parsedDocs);
+
+  return {
+    repoRoot: inventory.realRepoRoot,
+    auditedDocsCount: parsedDocs.length,
+    auditedDocFiles: parsedDocs.map((d) => d.relPath),
+    findings: active,
+    allFindingsBeforeBaseline,
+    baselineSuppressedCount: suppressedCount,
+    skippedSymlinks: inventory.skippedSymlinks,
+    skippedOversizedOrBinary: inventory.skippedOversizedOrBinary,
+    tombstoneSkippedShallow: tombstone.skippedDueToShallowClone,
+    tombstoneNote: tombstone.shallowNote,
+    exposedSurface,
+  };
+}

@@ -1,0 +1,36 @@
+# RepoRot Architecture & Agent Harness (`ARCHITECTURE.md` / `CLAUDE.md` / `AGENTS.md`)
+
+> Source code takes precedence over prose documentation. Keep `ARCHITECTURE.md`, `CLAUDE.md`, and `AGENTS.md` synchronized as identical regular files (never symlinks) so `npx reporot docs .` self-audits at `0` findings.
+
+## Package Manager & Build Commands
+
+Always use `npm` for local development and builds (`"dependencies"` in `package.json` must remain strictly `{}`).
+
+```bash
+npm run typecheck
+npm run build
+npm run test
+npm run benchmark
+```
+
+## Module Map
+
+- `src/protocol/index.ts` — Shared `Finding` schema, rule IDs (`S-01..S-06`, `D-01..D-11`, `C-01..C-04`), `.reporot-baseline.json` format, and the line-number-free quadruple ratchet fingerprint (`sha256(ruleId|posixRelDocPath|nearestHeadingSlug|canonicalEntity|ordinalWithinHeading).slice(0, 16)`).
+- `src/engines/session/worktree.ts` — Cross-platform path canonicalizer (Windows `\\?\`, PowerShell, Git Bash, WSL `/mnt/<drive>/`) and zero-subprocess `resolveGitCommonDirFs` worktree resolver.
+- `src/engines/session/reader.ts` — 3-stage streaming JSONL reader (`mtime` filter -> 4096-byte header `cwd` check -> 64KB chunked scanner bypassing full `JSON.parse` on lines `> 262,144` bytes to keep Peak RSS `< 64MB`).
+- `src/engines/session/forensics.ts` — Engine 1 quota and preventable waste rules (`S-01`..`S-06`), Claude Ultra weekly quota switch, and Codex native `rate_limits.primary.used_percent` tracking.
+- `src/engines/docs/scanner.ts` — Safe file discovery (`git ls-files -z`), `fs.lstat` anti-symlink enforcement, `< 1MB` / NUL-byte binary guards, and `O(N)` Markdown parser.
+- `src/engines/docs/tombstone.ts` — 200-commit `--min-parents=1` tombstone symbol index with shallow-clone safeguard.
+- `src/engines/docs/rules.ts` — High-precision Default-ON rules (`D-01`, `D-02`, `D-05`, `D-07a`, `D-08a`, `D-09`, `D-10`, `D-11`).
+- `src/engines/join.ts` — `Causal Waste Join` intersecting failed session tool calls (`is_error === true`) with active doc rot findings.
+- `src/card/svg.ts` — `escapeXml()` anti-XSS shareable forensics SVG card generator (`npx reporot · reporot.com`).
+- `src/fix/index.ts` — Non-destructive patch preview (`--dry-run`) and backed-up remediation (`--apply`).
+- `src/init-ci.ts` — Generates `.github/workflows/reporot.yml` and freezes `.reporot-baseline.json`.
+- `src/cli.ts` — Zero-dependency ESM CLI entry point.
+
+## Security Invariants
+
+1. Zero runtime third-party npm dependencies (`dependencies: {}`).
+2. All `git` invocations must use `execFile("git", [...], { timeout: 8000 })` — never shell interpolation.
+3. File scanners must reject every symbolic link via `fs.lstat` and verify `realpath` containment inside the repository root.
+4. `.mcp.json` inspection whitelists server keys and package identifiers only, never reading `env` or `headers`.
