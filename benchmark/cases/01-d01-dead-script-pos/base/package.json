@@ -1,0 +1,10 @@
+{
+  "name": "dead-script-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test",
+    "test:integration": "node --test tests/integration.test.ts"
+  }
+}

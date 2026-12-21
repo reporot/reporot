@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Refund &amp; EU Right of Withdrawal Policy — RepoRot</title>
+  <meta name="description" content="RepoRot transparent 14-day refund policy, automated webhook revocation upon refund or dispute, and EU Directive 2011/83/EU Article 16(m) waiver terms for standalone offline archives.">
+  <link rel="canonical" href="https://reporot.com/refund">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">RR</span>
+        <span>RepoRot</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="/">Home</a>
+        <a href="/portal">License Portal</a>
+        <a href="/terms">Terms</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/refund" aria-current="page">Refund</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="prose">
+    <div class="container container-narrow">
+      <h1>Refund &amp; EU Right of Withdrawal Policy</h1>
+      <div class="meta-line">Effective Date: December 21, 2026 · Canonical URL: https://reporot.com/refund · Contact: support@reporot.com</div>
+
+      <p>
+        We want purchasing <code>@reporot/pro</code> to be straightforward and risk-free, while preventing abuse of permanently valid standalone offline commercial archives. This policy explains our 14-day refund window, automatic revocation mechanics, and statutory rules under EU Directive 2011/83/EU Article 16(m).
+      </p>
+
+      <h2>1. 14-Day Refund Eligibility (Standard Cloud CI Flow)</h2>
+      <p>
+        If you purchased an Indie ($79) or Team ($149) license and are not satisfied with <code>@reporot/pro</code>, you are eligible for a <strong>full 100% refund within 14 calendar days</strong> of your purchase date, provided you have <strong>not</strong> downloaded the standalone air-gapped offline archive (<code>./vendor/reporot-pro-*.tgz</code>) from the License Portal.
+      </p>
+      <ul>
+        <li>Evaluating the standard GitHub Actions flow via <code>reporot/reporot-action@v1</code> and exchanging your Creem License Key for a <code>rprot_v1_...</code> token on <code>/portal</code> preserves your 14-day refund eligibility.</li>
+        <li>To request a refund, email <a href="mailto:support@reporot.com">support@reporot.com</a> with your Creem order/checkout ID and purchase email address. Approved refunds are processed back to your original payment method through our Merchant of Record (Creem.io).</li>
+      </ul>
+
+      <h2>2. Automatic License Revocation Upon Refund or Dispute</h2>
+      <p>
+        When a refund is issued or a payment dispute/chargeback is opened, our Merchant of Record notifies <code>https://api.reporot.com</code> via verified webhook (<code>refund.created</code> / <code>dispute.created</code>):
+      </p>
+      <ul>
+        <li>Your license record is immediately marked <code>revoked</code>.</li>
+        <li>Cloud package delivery from <code>https://api.reporot.com</code> for <code>reporot/reporot-action@v1</code> is immediately blocked.</li>
+        <li>Access to <code>/portal</code> for token exchange, repository/organization rebinding, and archive downloads is immediately disabled, and your commercial usage rights under the <a href="/terms">Terms &amp; EULA</a> terminate.</li>
+      </ul>
+
+      <h2>3. EU Directive 2011/83/EU Article 16(m) Waiver for Standalone Air-Gapped Archives</h2>
+      <div class="callout callout-warn">
+        <strong>Non-Refundable Once Standalone Offline <code>.tgz</code> Is Downloaded:</strong> Because the standalone air-gapped <code>./vendor/reporot-pro-*.tgz</code> archive contains the complete executable commercial software bundle designed to run permanently without contacting our servers, downloading it cannot be technically reversed.
+      </div>
+      <p>
+        Accordingly, under <strong>EU Directive 2011/83/EU Article 16(m)</strong> (and equivalent digital content delivery laws worldwide):
+      </p>
+      <ul>
+        <li>The standalone air-gapped archive download button in <a href="/portal">/portal</a> is disabled by default.</li>
+        <li>Before downloading <code>./vendor/reporot-pro-*.tgz</code>, you must explicitly check the consent box confirming that you request immediate full digital performance of the standalone commercial archive and acknowledge that you thereby <strong>waive your 14-day statutory right of withdrawal</strong>.</li>
+        <li>Our fulfillment API records your explicit consent and UTC download timestamp (<code>airgap_downloaded_at</code>). Once that download is initiated, the order is final and non-refundable, except where required by non-waivable mandatory law (for example, proven unresolvable material defect preventing execution on a supported Node.js &gt;= 20.11 environment).</li>
+      </ul>
+
+      <h2>4. Try Free Before Buying</h2>
+      <p>
+        You can evaluate RepoRot's local quota forensics, documentation rot audit, baseline ratchet, and exposed contract surface count completely free and open-source using <code>npx reporot</code> before purchasing a Pro license.
+      </p>
+
+      <h2>5. Contact</h2>
+      <p>
+        Questions about refunds, VAT invoices, or billing? Email <a href="mailto:support@reporot.com">support@reporot.com</a> with your checkout/order ID.
+      </p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/portal">Portal</a>
+        <a href="/terms">Terms &amp; EULA</a>
+        <a href="/privacy">Privacy</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="mailto:support@reporot.com">support@reporot.com</a>
+      </div>
+      <div class="watermark">npx reporot · reporot.com</div>
+    </div>
+  </footer>
+</body>
+</html>

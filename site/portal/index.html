@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>License Portal — RepoRot</title>
+  <meta name="description" content="Exchange your Creem License Key for a permanent offline RepoRot Ed25519 CI token, bind Indie repositories or Team organizations, or download air-gapped vendor archives.">
+  <link rel="canonical" href="https://reporot.com/portal">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">RR</span>
+        <span>RepoRot</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="/">Home</a>
+        <a href="/portal" aria-current="page">License Portal</a>
+        <a href="/terms">Terms</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/refund">Refund</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="section">
+    <div class="container container-narrow">
+      <div class="section-header">
+        <div class="eyebrow">No Account Required · Direct API Fulfillment</div>
+        <h1>RepoRot License Portal</h1>
+        <p class="section-sub">
+          Exchange your Creem License Key for a permanent offline <code>rprot_v1_...</code> Ed25519 CI certificate, manage repository or organization bindings, or download the standalone air-gapped archive. Connected directly to <code>https://api.reporot.com</code>.
+        </p>
+      </div>
+
+      <div class="form-stack">
+        <!-- Step 1: Key Exchange -->
+        <section class="card card-featured" aria-labelledby="exchange-heading">
+          <span class="badge badge-accent">Step 1 · Exchange Creem License Key</span>
+          <h2 id="exchange-heading">Get Your Permanent Offline CI Token</h2>
+          <p class="section-sub">
+            Enter your 25-character Creem License Key from your checkout receipt. RepoRot issues a one-step permanent offline certificate (<code>hard_exp: null</code>, 1 year of updates included) so you only configure your GitHub Secret once.
+          </p>
+
+          <form id="exchange-form" class="form-stack" novalidate>
+            <div class="field">
+              <label for="creem-key">Creem License Key</label>
+              <div class="input-row">
+                <input
+                  id="creem-key"
+                  name="license_key"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  maxlength="29"
+                  placeholder="ABCDE-FGHIJ-KLMNO-PQRST-UVWXY"
+                  aria-describedby="key-hint"
+                  required
+                >
+                <button class="btn btn-primary" type="submit" id="exchange-btn">Exchange Key</button>
+              </div>
+              <span class="field-hint" id="key-hint">
+                Format: five 5-character alphanumeric blocks separated by hyphens (auto-uppercased). Never paste your raw Creem key directly into <code>REPOROT_LICENSE_TOKEN</code>.
+              </span>
+            </div>
+          </form>
+
+          <div id="exchange-status" class="status-msg" role="status" aria-live="polite"></div>
+
+          <div id="token-panel" class="form-stack" hidden>
+            <div class="pill-list" id="license-meta"></div>
+
+            <div class="field">
+              <label for="token-value">Permanent Offline Token (<code>REPOROT_LICENSE_TOKEN</code>)</label>
+              <div id="token-value" class="token-output">rprot_v1_eyJ2IjoxfQ...</div>
+              <div class="hero-actions" style="margin-bottom: 0;">
+                <button class="btn btn-sm" type="button" id="copy-token-btn">Copy Token</button>
+              </div>
+            </div>
+
+            <div class="code-box">
+              <div class="code-box-head">
+                <span>One-Click GitHub CLI Secret Command</span>
+                <button class="btn btn-sm btn-primary" type="button" id="copy-gh-btn">Copy gh Command</button>
+              </div>
+              <pre><code id="gh-cmd-output">gh secret set REPOROT_LICENSE_TOKEN -b "rprot_v1_eyJ2IjoxfQ..."</code></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- Step 2: Indie Repo Binder -->
+        <section class="card" aria-labelledby="indie-heading">
+          <span class="badge">Step 2A · $79 Indie License</span>
+          <h2 id="indie-heading">Indie Self-Service Repository Binder (Up to 3 Slugs)</h2>
+          <p class="section-sub">
+            Indie licenses automatically allow your personal <code>User</code> private repositories offline. You can also bind up to <strong>3 specific <code>owner/repo</code> slugs</strong> below—working seamlessly across either personal <code>User</code> repositories or small <code>Organization</code> repositories you own.
+          </p>
+
+          <form id="indie-form" class="form-stack" novalidate>
+            <div class="grid-3">
+              <div class="field">
+                <label for="indie-repo-1">Repository 1</label>
+                <input id="indie-repo-1" type="text" placeholder="owner/repo-one" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="indie-repo-2">Repository 2 (optional)</label>
+                <input id="indie-repo-2" type="text" placeholder="small-org/repo-two" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="indie-repo-3">Repository 3 (optional)</label>
+                <input id="indie-repo-3" type="text" placeholder="small-org/repo-three" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <div>
+              <button class="btn btn-secondary" type="submit" id="indie-bind-btn">Save Indie Bindings &amp; Re-Issue Token</button>
+            </div>
+          </form>
+
+          <div id="indie-status" class="status-msg" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- Step 3: Team Org Binder -->
+        <section class="card" aria-labelledby="team-heading">
+          <span class="badge">Step 2B · $149 Team License</span>
+          <h2 id="team-heading">Team GitHub Organization Binder</h2>
+          <p class="section-sub">
+            Bind <strong>1 GitHub Organization slug</strong> (for example, <code>acme-corp</code>) to cover every existing, renamed, or newly created repository inside that organization with zero per-repo setup. Includes <strong>1 free self-service rebind</strong> in case of an initial typo.
+          </p>
+
+          <form id="team-form" class="form-stack" novalidate>
+            <div class="field">
+              <label for="team-org">GitHub Organization Slug</label>
+              <div class="input-row">
+                <input id="team-org" type="text" placeholder="acme-corp" autocomplete="off" spellcheck="false">
+                <button class="btn btn-secondary" type="submit" id="team-bind-btn">Bind Organization &amp; Re-Issue Token</button>
+              </div>
+              <span class="field-hint">
+                Stored server-side only as a SHA-256 hash. After 1 self-service typo rebind, email <a href="mailto:support@reporot.com">support@reporot.com</a> for verified organization transfers.
+              </span>
+            </div>
+          </form>
+
+          <div id="team-status" class="status-msg" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- Step 4: Air-Gapped Download -->
+        <section class="card" aria-labelledby="airgap-heading">
+          <span class="badge badge-amber">Step 3 · Optional Air-Gapped CI Bundle</span>
+          <h2 id="airgap-heading">Standalone Offline Archive (<code>./vendor/reporot-pro-1.0.0.tgz</code>)</h2>
+          <p class="section-sub">
+            Most GitHub Actions teams do not need this download—<code>reporot/reporot-action@v1</code> automatically downloads and caches the SHA-256 verified archive using your token. Download the standalone archive only if your CI runners operate in a fully air-gapped network with zero outbound internet access.
+          </p>
+
+          <div class="callout callout-danger">
+            <strong>Strict Prohibition — Never Commit to Public Repositories:</strong> You must <strong>never</strong> commit, upload, or distribute <code>./vendor/reporot-pro-*.tgz</code> in any public (<code>private: false</code>) repository. In addition to violating the <a href="/terms">Commercial EULA</a>, the runtime enforces a hard lock that refuses execution when a local <code>tarball-path</code> is loaded inside a public repository.
+          </div>
+
+          <label class="checkbox-row" for="eu-waiver">
+            <input id="eu-waiver" type="checkbox">
+            <span>
+              <strong>EU Directive 2011/83/EU Article 16(m) Express Consent:</strong> I expressly request immediate full digital delivery of the standalone offline <code>reporot-pro-1.0.0.tgz</code> commercial archive and acknowledge that by initiating this download I lose my statutory 14-day right of withdrawal as detailed in the <a href="/refund">Refund Policy</a>.
+            </span>
+          </label>
+
+          <div class="hero-actions" style="margin-bottom: 0;">
+            <button class="btn btn-primary" type="button" id="airgap-btn" disabled>
+              Download ./vendor/reporot-pro-1.0.0.tgz
+            </button>
+          </div>
+
+          <div id="airgap-status" class="status-msg" role="status" aria-live="polite"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/terms">Terms &amp; EULA</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/refund">Refund Policy</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="mailto:support@reporot.com">support@reporot.com</a>
+      </div>
+      <div class="watermark">npx reporot · reporot.com</div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var API_BASE = "https://api.reporot.com";
+      var KEY_PATTERN = /^[A-Z0-9]{5}(?:-[A-Z0-9]{5}){4}$/;
+      var REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+      var ORG_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+
+      var keyInput = document.getElementById("creem-key");
+      var exchangeForm = document.getElementById("exchange-form");
+      var exchangeBtn = document.getElementById("exchange-btn");
+      var exchangeStatus = document.getElementById("exchange-status");
+      var tokenPanel = document.getElementById("token-panel");
+      var licenseMeta = document.getElementById("license-meta");
+      var tokenValue = document.getElementById("token-value");
+      var ghCmdOutput = document.getElementById("gh-cmd-output");
+      var copyTokenBtn = document.getElementById("copy-token-btn");
+      var copyGhBtn = document.getElementById("copy-gh-btn");
+
+      var indieForm = document.getElementById("indie-form");
+      var indieBtn = document.getElementById("indie-bind-btn");
+      var indieStatus = document.getElementById("indie-status");
+      var indieInputs = [
+        document.getElementById("indie-repo-1"),
+        document.getElementById("indie-repo-2"),
+        document.getElementById("indie-repo-3")
+      ];
+
+      var teamForm = document.getElementById("team-form");
+      var teamOrgInput = document.getElementById("team-org");
+      var teamBtn = document.getElementById("team-bind-btn");
+      var teamStatus = document.getElementById("team-status");
+
+      var euWaiver = document.getElementById("eu-waiver");
+      var airgapBtn = document.getElementById("airgap-btn");
+      var airgapStatus = document.getElementById("airgap-status");
+
+      var currentToken = "";
+
+      function formatKey(raw) {
+        var cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 25);
+        var parts = cleaned.match(/.{1,5}/g);
+        return parts ? parts.join("-") : "";
+      }
+
+      function normalizeKey() {
+        var formatted = formatKey(keyInput.value || "");
+        keyInput.value = formatted;
+        return formatted;
+      }
+
+      function setStatus(el, kind, message) {
+        el.className = "status-msg visible " + kind;
+        el.textContent = message;
+      }
+
+      function clearStatus(el) {
+        el.className = "status-msg";
+        el.textContent = "";
+      }
+
+      function renderTokenResult(data) {
+        var token = data && (data.token || data.license_token);
+        if (!token) return;
+        currentToken = token;
+        tokenValue.textContent = token;
+        ghCmdOutput.textContent = 'gh secret set REPOROT_LICENSE_TOKEN -b "' + token + '"';
+
+        licenseMeta.textContent = "";
+        var pills = [];
+        if (data.tier) pills.push("Tier: " + String(data.tier).toUpperCase());
+        if (data.updates_until) {
+          var untilDate = typeof data.updates_until === "number"
+            ? new Date(data.updates_until * 1000).toISOString().slice(0, 10)
+            : String(data.updates_until);
+          pills.push("Updates Until: " + untilDate);
+        }
+        pills.push("Offline Validity: Permanent (hard_exp: null)");
+        if (typeof data.bound_repo_count === "number") {
+          pills.push("Bound Repos: " + data.bound_repo_count + " / 3");
+        }
+        if (typeof data.rebinds_remaining === "number") {
+          pills.push("Free Org Rebinds Left: " + data.rebinds_remaining);
+        }
+        pills.forEach(function (label) {
+          var span = document.createElement("span");
+          span.className = "pill";
+          span.textContent = label;
+          licenseMeta.appendChild(span);
+        });
+
+        tokenPanel.hidden = false;
+      }
+
+      function copyText(text, btn) {
+        if (!text) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            var orig = btn.textContent;
+            btn.textContent = "Copied";
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        }
+      }
+
+      keyInput.addEventListener("input", function () {
+        var formatted = formatKey(keyInput.value);
+        if (keyInput.value !== formatted) {
+          keyInput.value = formatted;
+        }
+      });
+
+      copyTokenBtn.addEventListener("click", function () {
+        copyText(currentToken, copyTokenBtn);
+      });
+
+      copyGhBtn.addEventListener("click", function () {
+        copyText(ghCmdOutput.textContent, copyGhBtn);
+      });
+
+      euWaiver.addEventListener("change", function () {
+        airgapBtn.disabled = !euWaiver.checked;
+      });
+
+      async function postJson(path, body) {
+        var res = await fetch(API_BASE + path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        var payload = {};
+        try {
+          payload = await res.json();
+        } catch (_err) {
+          payload = {};
+        }
+        if (!res.ok) {
+          throw new Error(payload.error || payload.message || ("Request failed with HTTP " + res.status));
+        }
+        return payload;
+      }
+
+      exchangeForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        clearStatus(exchangeStatus);
+        var key = normalizeKey();
+        if (!KEY_PATTERN.test(key)) {
+          setStatus(exchangeStatus, "error", "Invalid key format. Expected ABCDE-FGHIJ-KLMNO-PQRST-UVWXY (25 uppercase letters/digits).");
+          return;
+        }
+
+        exchangeBtn.disabled = true;
+        setStatus(exchangeStatus, "info", "Contacting api.reporot.com to issue your permanent offline Ed25519 certificate...");
+        try {
+          var data = await postJson("/v1/portal/exchange", { license_key: key });
+          renderTokenResult(data);
+          setStatus(exchangeStatus, "success", "Permanent offline certificate issued. Copy the gh secret command below into your repository.");
+        } catch (err) {
+          setStatus(exchangeStatus, "error", err instanceof Error ? err.message : "Failed to exchange license key.");
+        } finally {
+          exchangeBtn.disabled = false;
+        }
+      });
+
+      indieForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        clearStatus(indieStatus);
+        var key = normalizeKey();
+        if (!KEY_PATTERN.test(key)) {
+          setStatus(indieStatus, "error", "Enter a valid Creem License Key in Step 1 before saving Indie bindings.");
+          return;
+        }
+
+        var repos = indieInputs
+          .map(function (input) { return (input.value || "").trim().toLowerCase(); })
+          .filter(Boolean);
+
+        if (repos.length === 0) {
+          setStatus(indieStatus, "error", "Enter at least one owner/repo slug (up to 3).");
+          return;
+        }
+        if (repos.length > 3) {
+          setStatus(indieStatus, "error", "Indie licenses support a maximum of 3 bound owner/repo slugs.");
+          return;
+        }
+        for (var i = 0; i < repos.length; i++) {
+          if (!REPO_PATTERN.test(repos[i])) {
+            setStatus(indieStatus, "error", "Invalid repository slug: " + repos[i] + ". Use owner/repo format.");
+            return;
+          }
+        }
+
+        indieBtn.disabled = true;
+        setStatus(indieStatus, "info", "Updating Indie repository hashes and re-signing offline certificate...");
+        try {
+          var data = await postJson("/v1/portal/bind", { license_key: key, repos: repos });
+          renderTokenResult(data);
+          setStatus(indieStatus, "success", "Indie bindings saved (" + repos.join(", ") + "). Update REPOROT_LICENSE_TOKEN with the newly issued token above.");
+        } catch (err) {
+          setStatus(indieStatus, "error", err instanceof Error ? err.message : "Failed to save Indie repository bindings.");
+        } finally {
+          indieBtn.disabled = false;
+        }
+      });
+
+      teamForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        clearStatus(teamStatus);
+        var key = normalizeKey();
+        if (!KEY_PATTERN.test(key)) {
+          setStatus(teamStatus, "error", "Enter a valid Creem License Key in Step 1 before binding a Team organization.");
+          return;
+        }
+
+        var org = (teamOrgInput.value || "").trim().toLowerCase();
+        if (!ORG_PATTERN.test(org)) {
+          setStatus(teamStatus, "error", "Invalid GitHub Organization slug. Enter the organization handle only (e.g. acme-corp).");
+          return;
+        }
+
+        teamBtn.disabled = true;
+        setStatus(teamStatus, "info", "Binding GitHub Organization hash and re-signing offline certificate...");
+        try {
+          var data = await postJson("/v1/portal/bind", { license_key: key, org: org });
+          renderTokenResult(data);
+          setStatus(teamStatus, "success", "Team organization bound to '" + org + "'. Update REPOROT_LICENSE_TOKEN with the newly issued token above.");
+        } catch (err) {
+          setStatus(teamStatus, "error", err instanceof Error ? err.message : "Failed to bind Team organization.");
+        } finally {
+          teamBtn.disabled = false;
+        }
+      });
+
+      airgapBtn.addEventListener("click", async function () {
+        clearStatus(airgapStatus);
+        if (!euWaiver.checked) {
+          setStatus(airgapStatus, "error", "You must confirm the EU Directive 2011/83/EU Article 16(m) consent checkbox before downloading.");
+          return;
+        }
+
+        var key = normalizeKey();
+        if (!KEY_PATTERN.test(key)) {
+          setStatus(airgapStatus, "error", "Enter a valid Creem License Key in Step 1 before downloading the standalone archive.");
+          return;
+        }
+
+        airgapBtn.disabled = true;
+        setStatus(airgapStatus, "info", "Recording EU Art.16(m) delivery consent and fetching standalone archive...");
+        try {
+          var res = await fetch(API_BASE + "/v1/portal/download-airgap", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              license_key: key,
+              waive_eu_withdrawal: true
+            })
+          });
+
+          if (!res.ok) {
+            var errPayload = {};
+            try { errPayload = await res.json(); } catch (_e) { errPayload = {}; }
+            throw new Error(errPayload.error || errPayload.message || ("Download failed with HTTP " + res.status));
+          }
+
+          var blob = await res.blob();
+          var filename = "reporot-pro-1.0.0.tgz";
+          var disp = res.headers.get("Content-Disposition") || "";
+          var match = disp.match(/filename="?([^";]+)"?/i);
+          if (match && match[1]) filename = match[1];
+
+          var url = URL.createObjectURL(blob);
+          var link = document.createElement("a");
+          link.href = url;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+
+          setStatus(airgapStatus, "success", "Download started for " + filename + ". Store this archive only inside private repositories or internal artifact registries.");
+        } catch (err) {
+          setStatus(airgapStatus, "error", err instanceof Error ? err.message : "Failed to download standalone archive.");
+        } finally {
+          airgapBtn.disabled = !euWaiver.checked;
+        }
+      });
+
+      // Support pre-populated key or token from Creem post-checkout redirect
+      var params = new URLSearchParams(window.location.search);
+      var prefillKey = params.get("key") || params.get("license_key");
+      var prefillToken = params.get("token");
+      if (prefillKey) {
+        keyInput.value = formatKey(prefillKey);
+      }
+      if (prefillToken && prefillToken.indexOf("rprot_v1_") === 0) {
+        renderTokenResult({ token: prefillToken });
+        setStatus(exchangeStatus, "success", "Your permanent offline certificate is ready below.");
+      }
+    })();
+  </script>
+</body>
+</html>

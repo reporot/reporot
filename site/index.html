@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoRot — Stop AI Harness Rot &amp; Stale Repo Contracts.</title>
+  <meta name="description" content="Zero-token local CLI for AI coding quota waste forensics and AGENTS.md / CLAUDE.md / .cursor/rules rot audits, paired with a deterministic 4-language PR contract gate.">
+  <link rel="canonical" href="https://reporot.com/">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">RR</span>
+        <span>RepoRot</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#tiers">Pricing</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#expense-memo">B2B Expense</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="nav-cta" href="/portal">License Portal</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">$0 LLM Tokens · 100% Local Execution · Zero Code Egress</div>
+        <h1>RepoRot — Stop AI Harness Rot &amp; Stale Repo Contracts.</h1>
+        <p class="lead">
+          AI code reviewers check today's diff for bugs. <strong>RepoRot</strong> guards the instructions, schemas, CLI flags, and exported signatures that future AI agents read on every turn—starting with a free MIT local CLI for Claude Code &amp; Codex quota waste forensics and scaling into a silent 4-language PR contract gate.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#quickstart">Run npx reporot</a>
+          <a class="btn btn-secondary" href="#tiers">Compare L1 Free vs L2 Pro</a>
+          <a class="btn btn-secondary" href="/portal">Activate License Key</a>
+        </div>
+
+        <div class="terminal-preview" role="region" aria-label="CLI sample output">
+          <div class="terminal-bar">
+            <span class="terminal-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span>npx reporot · reporot.com</span>
+          </div>
+          <div class="terminal-body"><span class="t-dim">$</span> <span class="t-green">npx reporot</span>
+<span class="t-blue">[Engine 1 · Quota Waste Forensics]</span>  30d local Claude + Codex ledgers (git worktrees merged)
+  <span class="t-amber">34.8% of Repo AI Compute Burned on Preventable Waste ($42.60 API-eq)</span>
+  · S-01 Subagent 5m Cache Cliff       $19.40  (ephemeral_5m_input_tokens &gt; 0)
+  · S-05 Giant Tool Output Replay      $14.10  (&gt;12,000 chars replayed before /compact)
+  · S-02 CLAUDE.md Mid-Session Edit     $9.10  (prefix cache invalidation)
+
+<span class="t-blue">[Engine 2 · Harness &amp; Docs Audit]</span>   0 LLM tokens · Precision &gt;= 92%
+  <span class="t-red">D-01</span> CLAUDE.md:42        dead script `npm run test:e2e` (not in package.json)
+  <span class="t-red">D-02</span> AGENTS.md:19        deleted symbol `createLegacySession` (200-commit tombstone)
+  <span class="t-amber">D-11</span> .cursor/rules/ci.mdc conflicts with AGENTS.md (`yarn` vs `pnpm`)
+  <span class="t-red">Causal Waste Join:</span>       Proven Harness-to-Quota Burn (11 failed Bash retries linked to D-01)
+
+<span class="t-dim">Exposed Contract Surface: 48 exports · 14 env vars · 11 CLI/routes · 29 schema fields</span>
+<span class="t-dim">Run `npx reporot init-ci` to freeze baseline &amp; enforce PR contracts · reporot.com</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="tiers">
+      <div class="container">
+        <div class="section-header">
+          <h2>Three Tiers: Free Local Forensics to Silent PR Contract Gates</h2>
+          <p class="section-sub">
+            Zero subscription lock-in for CI enforcement. Pay once for <code>@reporot/pro</code>, verify signatures completely offline on your own runner, and keep permanent offline validity forever.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <!-- L1 Free -->
+          <article class="card">
+            <span class="badge">L1 · Free &amp; Open Source (MIT)</span>
+            <h3><code>npx reporot</code></h3>
+            <div class="price-row">
+              <span class="price">$0</span>
+              <span class="price-meta">MIT License · Zero runtime dependencies</span>
+            </div>
+            <p class="section-sub">
+              Local AI coding quota forensics and surface harness rot audit on your machine.
+            </p>
+            <ul class="feature-list">
+              <li>Reads local Claude Code &amp; Codex JSONL ledgers with pure-<code>fs</code> worktree merging (&lt;64MB RSS)</li>
+              <li>Exact waste breakdown: <code>S-01..S-06</code> (Claude Ultra weekly view + Codex native <code>used_percent</code>)</li>
+              <li>Audits <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.cursor/rules/*.mdc</code>, and repo docs (<code>D-01..D-11</code>)</li>
+              <li>Causal Waste Join linking failed tool calls to stale instructions</li>
+              <li>Safe <code>--fix --dry-run</code> patches, SVG share card, and <code>npx reporot init-ci</code> baseline ratchet</li>
+            </ul>
+            <div class="card-footer">
+              <a class="btn btn-secondary" href="#quickstart">Start in 10 Seconds</a>
+            </div>
+          </article>
+
+          <!-- L2 Pro -->
+          <article class="card card-featured">
+            <span class="badge badge-accent">L2 · One-Time Commercial License</span>
+            <h3><code>@reporot/pro</code> PR Gate</h3>
+            <div class="price-row">
+              <span class="price">$79</span>
+              <span class="price-meta">Indie one-time</span>
+              <span class="price-meta">·</span>
+              <span class="price">$149</span>
+              <span class="price-meta">Team one-time</span>
+            </div>
+            <p class="section-sub">
+              Pure TypeScript (~120KB, zero WASM) 4-language AST/Declaration breaking contract PR gate.
+            </p>
+            <ul class="feature-list">
+              <li><strong>C-01..C-04 deep contract checks</strong> across TS/JS, Python, Go, and Rust (exports, env vars, CLI flags/HTTP routes, Prisma/OpenAPI/Zod/SQL <code>CREATE</code> &amp; <code>ALTER TABLE</code>)</li>
+              <li><strong>1-year updates + permanent offline validity</strong> via one-step Ed25519 certificate (<code>hard_exp: null</code>, never expires in CI)</li>
+              <li><strong>100% local runner execution</strong>—zero source code egress, supports air-gapped <code>./vendor/*.tgz</code></li>
+              <li><strong>$79 Indie:</strong> personal <code>User</code> private repos by default + self-service binding of up to 3 cross-User/Org <code>owner/repo</code> slugs</li>
+              <li><strong>$149 Team:</strong> 1 GitHub <code>Organization</code> (unlimited repos) + 1 free self-service typo rebind on <code>/portal</code></li>
+              <li>Silent on clean PRs; single idempotent sticky comment with read-only <code>403</code> fallback</li>
+            </ul>
+            <div class="card-footer">
+              <a class="btn btn-primary" href="/portal">Activate / Manage in Portal</a>
+              <a class="btn btn-secondary" href="#expense-memo">Expense Memo</a>
+            </div>
+          </article>
+
+          <!-- L3 Cloud -->
+          <article class="card">
+            <span class="badge badge-amber">L3 · Enterprise Waitlist</span>
+            <h3>RepoRot Cloud</h3>
+            <div class="price-row">
+              <span class="price">$49+</span>
+              <span class="price-meta">/ month · Enterprise GitHub App</span>
+            </div>
+            <p class="section-sub">
+              Managed GitHub App for organizations that want automated inline fix suggestions and fleet visibility.
+            </p>
+            <ul class="feature-list">
+              <li>Everything in <code>@reporot/pro</code> deterministic contract gate</li>
+              <li>One-click inline PR <code>Commit suggestion</code> doc patches without managing BYOK keys</li>
+              <li>Cross-tool instruction single-source compilation (<code>AGENTS.md</code> / <code>CLAUDE.md</code> / Cursor / Copilot)</li>
+              <li>Organization-wide harness health &amp; drift dashboard</li>
+            </ul>
+            <div class="card-footer">
+              <a class="btn btn-secondary" href="mailto:support@reporot.com?subject=RepoRot%20Cloud%20Enterprise%20Waitlist">Join Waitlist via Email</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="quickstart">
+      <div class="container">
+        <div class="section-header">
+          <h2>Quickstart: Local CLI &amp; GitHub Actions PR Gate</h2>
+          <p class="section-sub">
+            Run locally with zero install, freeze existing static debt with a line-number-independent ratchet, and mount <code>reporot/reporot-action@v1</code> in under two minutes.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="code-box">
+            <div class="code-box-head">
+              <span>1. Local CLI (MIT · $0 Tokens)</span>
+              <button class="btn btn-sm" type="button" data-copy-target="snippet-cli">Copy</button>
+            </div>
+            <pre><code id="snippet-cli"># Full local forensics + harness rot audit
+npx reporot
+
+# Audit docs &amp; AI instruction rules only
+npx reporot docs .
+
+# Generate GitHub Actions workflow + freeze .reporot-baseline.json
+npx reporot init-ci
+
+# Preview safe non-destructive patches
+npx reporot fix . --dry-run</code></pre>
+          </div>
+
+          <div class="code-box">
+            <div class="code-box-head">
+              <span>2. GitHub Actions (.github/workflows/reporot.yml)</span>
+              <button class="btn btn-sm" type="button" data-copy-target="snippet-gha">Copy</button>
+            </div>
+            <pre><code id="snippet-gha">name: RepoRot Contract Gate
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  reporot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: reporot/reporot-action@v1
+        with:
+          license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}</code></pre>
+          </div>
+        </div>
+
+        <div class="callout callout-ok" style="margin-top: 1.25rem;">
+          <strong>Zero-friction CI hardening built in:</strong> <code>reporot/reporot-action@v1</code> automatically heals shallow <code>fetch-depth: 1</code> checkouts via merge-commit <code>HEAD^1..HEAD^2</code> fetch, verifies <code>EXPECTED_SHA256</code> on cached archives before unpacking, and gracefully degrades to <code>$GITHUB_STEP_SUMMARY</code> + inline annotations if <code>GITHUB_TOKEN</code> is read-only (<code>403</code>).
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="expense-memo">
+      <div class="container">
+        <div class="section-header">
+          <h2>B2B Expense Reimbursement Memo</h2>
+          <p class="section-sub">
+            Need quick manager or finance approval? Copy this ready-to-send reimbursement request. Every purchase includes a compliant Merchant of Record VAT/Tax invoice.
+          </p>
+        </div>
+
+        <div class="code-box">
+          <div class="code-box-head">
+            <span>Copyable Expense Justification (Indie $79 / Team $149 One-Time)</span>
+            <button class="btn btn-sm btn-primary" type="button" data-copy-target="snippet-memo">Copy Memo</button>
+          </div>
+          <pre><code id="snippet-memo">Subject: Expense Approval — RepoRot Pro One-Time CI Tooling License ($79 / $149)
+
+Category: Learning &amp; Dev Productivity Tooling / Static CI Security &amp; Contract Gate
+Vendor: RepoRot (https://reporot.com) — Merchant of Record VAT/Tax Invoice provided at checkout
+Cost: One-Time License — $79 (Indie) or $149 (Team Organization), no recurring subscription
+
+Business Justification:
+RepoRot Pro (@reporot/pro) is a deterministic static contract gate for GitHub Actions that prevents
+stale AGENTS.md, CLAUDE.md, API docs, env vars, CLI flags, and database schema documentation from
+silently breaking developer onboarding and AI coding workflows.
+
+Security &amp; Procurement Summary:
+- 100% local execution on our existing GitHub Runner (zero source code egress, zero LLM API keys).
+- Permanent offline Ed25519 license verification with 1 year of version updates included.
+- Compliant Merchant of Record VAT/Tax invoice automatically issued for accounting reimbursement.</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="/portal">Portal</a>
+        <a href="/terms">Terms &amp; EULA</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/refund">Refund Policy</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="mailto:support@reporot.com">support@reporot.com</a>
+      </div>
+      <div class="watermark">npx reporot · reporot.com</div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll("[data-copy-target]");
+      buttons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var targetId = btn.getAttribute("data-copy-target");
+          var el = targetId ? document.getElementById(targetId) : null;
+          if (!el) return;
+          var text = el.textContent || "";
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              var orig = btn.textContent;
+              btn.textContent = "Copied";
+              setTimeout(function () { btn.textContent = orig; }, 1600);
+            });
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

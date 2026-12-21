@@ -1,0 +1,14 @@
+diff --git a/src/billing.ts b/src/billing.ts
+index 1111111..2222222 100644
+--- a/src/billing.ts
++++ b/src/billing.ts
+@@ -1,6 +1,3 @@
+-export function reconcileLegacyInvoiceBatch(batchId: string): void {
+-  if (!batchId.trim()) {
+-    throw new Error('batchId is required');
+-  }
+-}
+-
+ export function getInvoiceSummary(invoiceId: string): string {
+   return `invoice:${invoiceId}`;
+ }

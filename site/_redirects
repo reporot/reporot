@@ -1,0 +1,11 @@
+# Cloudflare Pages canonical redirects and clean URL rules
+# Primary domain: https://reporot.com
+
+https://reporot.dev/* https://reporot.com/:splat 301!
+https://www.reporot.dev/* https://reporot.com/:splat 301!
+https://www.reporot.com/* https://reporot.com/:splat 301!
+
+/portal /portal/index.html 200
+/terms /terms/index.html 200
+/privacy /privacy/index.html 200
+/refund /refund/index.html 200

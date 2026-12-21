@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "01-d01-dead-script-pos",
+      "title": "D-01 positive: CLAUDE.md instructs running deleted npm script",
+      "kind": "positive",
+      "layer": "L1",
+      "expectedRules": ["D-01"],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "package.json removed test:integration in head/, while CLAUDE.md still runs npm run test:integration."
+    },
+    {
+      "id": "02-d01-dead-path-pos",
+      "title": "D-01 positive: AGENTS.md references deleted auth guard file path",
+      "kind": "positive",
+      "layer": "L1",
+      "expectedRules": ["D-01"],
+      "expectedDocFile": "AGENTS.md",
+      "notes": "base/src/auth/legacyGuard.ts was replaced by head/src/auth/guard.ts, leaving AGENTS.md pointing to the dead path."
+    },
+    {
+      "id": "03-d02-tombstone-symbol-pos",
+      "title": "D-02 positive: CLAUDE.md references tombstoned function removed from surviving file",
+      "kind": "positive",
+      "layer": "L1",
+      "expectedRules": ["D-02"],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "src/billing.ts still exists in head/ but reconcileLegacyInvoiceBatch was deleted from the codebase and recorded in git history."
+    },
+    {
+      "id": "04-d07a-broken-link-pos",
+      "title": "D-07a positive: README.md contains broken relative Markdown link",
+      "kind": "positive",
+      "layer": "L1",
+      "expectedRules": ["D-07a"],
+      "expectedDocFile": "README.md",
+      "notes": "README.md links to ./docs/deploy-v1.md while head/ renamed it to docs/deploy-v2.md."
+    },
+    {
+      "id": "05-d10-cursor-md-trap-pos",
+      "title": "D-10 positive: Cursor rule file uses .md extension instead of .mdc",
+      "kind": "positive",
+      "layer": "L1",
+      "expectedRules": ["D-10"],
+      "expectedDocFile": ".cursor/rules/backend-style.md",
+      "notes": ".cursor/rules/backend-style.md silently fails to load in Cursor because it lacks the .mdc extension."
+    },
+    {
+      "id": "06-d11-cross-agent-split-pos",
+      "title": "D-11 positive: CLAUDE.md and AGENTS.md mandate conflicting package managers",
+      "kind": "positive",
+      "layer": "L1",
+      "expectedRules": ["D-11"],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "CLAUDE.md mandates pnpm while AGENTS.md mandates yarn; package.json has a valid test script so D-01 stays silent."
+    },
+    {
+      "id": "07-c01-ts-arity-break-pos",
+      "title": "C-01 positive (TS): exported function adds two required parameters",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-01"],
+      "expectedDocFile": "docs/payments.md",
+      "notes": "src/payments.ts and chargeCustomer both survive in head/, so L1 misses it while L2 catches the required arity increase from 2 to 4."
+    },
+    {
+      "id": "08-c01-py-arity-break-pos",
+      "title": "C-01 positive (Python): function adds required positional and keyword-only arguments",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-01"],
+      "expectedDocFile": "AGENTS.md",
+      "notes": "dispatch_digest_email in src/mailer.py now requires tenant_id, region_code, and template_id without defaults while AGENTS.md still passes 1 arg."
+    },
+    {
+      "id": "09-c01-go-grouped-params-break-pos",
+      "title": "C-01 positive (Go): exported function adds grouped-type required parameters",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-01"],
+      "expectedDocFile": "docs/auth.md",
+      "notes": "VerifyAccessSignature(token, audience, issuer string) has 3 required parameters via Go grouped parameter typing while docs/auth.md still passes 1."
+    },
+    {
+      "id": "10-c01-rust-pub-arity-break-pos",
+      "title": "C-01 positive (Rust): pub fn adds two required parameters",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-01"],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "pub fn validate_webhook_payload grew from 2 to 4 required arguments while CLAUDE.md still calls it with 2."
+    },
+    {
+      "id": "11-c02-extinct-env-var-pos",
+      "title": "C-02 positive: removed environment variable still documented in CLAUDE.md",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-02"],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "LEGACY_REDIS_SENTINEL_URL has 0 surviving references in head/ code and .env.example after switching to VALKEY_CLUSTER_ENDPOINT."
+    },
+    {
+      "id": "12-c03-extinct-cli-flag-pos",
+      "title": "C-03 positive: removed CLI long flag still documented in README.md",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-03"],
+      "expectedDocFile": "README.md",
+      "notes": "--legacy-sync-mode was replaced by --incremental-sync in src/cli.ts with 0 surviving references while README.md still instructs passing it."
+    },
+    {
+      "id": "13-c03-extinct-http-route-pos",
+      "title": "C-03 positive: removed HTTP route still documented in docs/api.md",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-03"],
+      "expectedDocFile": "docs/api.md",
+      "notes": "POST /api/v1/checkout/confirm was replaced by /api/v2/orders/finalize in src/routes.ts while docs/api.md still documents the v1 endpoint."
+    },
+    {
+      "id": "14-c04-prisma-field-drop-pos",
+      "title": "C-04 positive (Prisma): dropped model field still documented under Subscription Model",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-04"],
+      "expectedDocFile": "docs/billing.md",
+      "notes": "prisma/schema.prisma removed legacyPlanCode (@map legacy_plan_code) from model Subscription while docs/billing.md table still lists it."
+    },
+    {
+      "id": "15-c04-openapi-prop-drop-pos",
+      "title": "C-04 positive (OpenAPI): dropped Invoice schema property still documented",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-04"],
+      "expectedDocFile": "docs/invoices.md",
+      "notes": "openapi.yaml removed tax_exemption_cert from components.schemas.Invoice.properties while docs/invoices.md still lists it."
+    },
+    {
+      "id": "16-c04-zod-field-drop-pos",
+      "title": "C-04 positive (Zod): dropped single-layer z.object field still documented",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-04"],
+      "expectedDocFile": "AGENTS.md",
+      "notes": "WebhookConfigSchema in src/schemas.ts removed retryBackoffMs while AGENTS.md under WebhookConfigSchema still documents it."
+    },
+    {
+      "id": "17-c04-sql-create-table-drop-pos",
+      "title": "C-04 positive (SQL CREATE TABLE): dropped column still documented under organizations Table",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-04"],
+      "expectedDocFile": "docs/db.md",
+      "notes": "db/schema.sql dropped billing_contact_phone from CREATE TABLE organizations while docs/db.md still documents it."
+    },
+    {
+      "id": "18-c04-sql-alter-drop-migration-pos",
+      "title": "C-04 positive (SQL ALTER migration): dropped column via migration still documented",
+      "kind": "positive",
+      "layer": "L2",
+      "expectedRules": ["C-04"],
+      "expectedDocFile": "docs/accounts.md",
+      "notes": "head/db/migrations/002_drop_legacy_oauth.sql runs ALTER TABLE accounts DROP COLUMN legacy_oauth_refresh while docs/accounts.md still lists it."
+    },
+    {
+      "id": "19-neg-d01-monorepo-and-generated-path",
+      "title": "Negative control (D-01): monorepo ancestor scripts and generated dist/ path exemption",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "packages/web/README.md",
+      "notes": "npm run lint is inherited from root package.json, npm run build:web exists locally, and dist/client-bundle.js is a generated build output."
+    },
+    {
+      "id": "20-neg-d02-symbol-moved-file-survives",
+      "title": "Negative control (D-02/C-01): symbol moved to another module and barrel re-exported",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "computeDeterministicDigest moved from src/utils/hash.ts to src/crypto/digest.ts and stays exported from src/index.ts; both L1 and L2 must emit 0 findings."
+    },
+    {
+      "id": "21-neg-c01-ts-overload-optional-barrel",
+      "title": "Negative control (C-01 TS): overloads, barrel alias, optional param, regex, nested template",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "docs/pool.md",
+      "notes": "connectPool refactored internally with regex and nested template string and added optional retryCount?: number while re-exported as createPool."
+    },
+    {
+      "id": "22-neg-c01-py-self-slash-star-barrel",
+      "title": "Negative control (C-01 Python): @overload, self/// * separators, docstring fake def, optional kwarg",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "README.md",
+      "notes": "Evaluator.evaluate and run_query only added optional default timeout=2.0 and a docstring containing fake def text; must emit 0 findings."
+    },
+    {
+      "id": "23-neg-c01-rust-pub-crate-and-lifetimes",
+      "title": "Negative control (C-01 Rust): lifetimes, raw string, char literal, pub(crate) arity change",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "README.md",
+      "notes": "pub fn parse_header<'a> signature is unchanged; only internal pub(crate) fn internal_helper changed arity; must emit 0 findings."
+    },
+    {
+      "id": "24-neg-c02-env-var-survives-in-other-file",
+      "title": "Negative control (C-02): env var removed from one file but survives in another",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "PRIMARY_DATABASE_URL was removed from src/a.ts but still referenced in src/b.ts (surviving count > 0); must emit 0 findings."
+    },
+    {
+      "id": "25-neg-c04-zod-extend-spread-abstain",
+      "title": "Negative control (C-04 Zod): dynamic .extend() and ...spread schemas conservatively abstain",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "docs/schema.md",
+      "notes": "ExtendedSchema (.extend) and SpreadSchema (...sharedFields) are dynamic Zod schemas that must conservatively ABSTAIN with 0 findings."
+    },
+    {
+      "id": "26-neg-c04-generic-field-disambiguation",
+      "title": "Negative control (C-04): generic status field dropped on AuditEvent does not flag Order.status",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "docs/orders.md",
+      "notes": "AuditEvent dropped status while Order still has status; docs/orders.md only documents Order Lifecycle and Order.status, so must emit 0 findings."
+    },
+    {
+      "id": "27-neg-doc-updated-in-same-pr",
+      "title": "Negative control (C-01): breaking signature change updated in docs in the same PR",
+      "kind": "negative",
+      "layer": "control",
+      "expectedRules": [],
+      "expectedDocFile": "docs/auth.md",
+      "notes": "verifyJwt added required audience param in src/auth.ts and docs/auth.md was updated in head/ to pass both arguments."
+    },
+    {
+      "id": "28-ratchet-top-100-lines-drift",
+      "title": "Ratchet control: inserting 110 valid lines at top of CLAUDE.md preserves D-01 fingerprint",
+      "kind": "ratchet",
+      "layer": "L1",
+      "expectedRules": ["D-01"],
+      "expectedDocFile": "CLAUDE.md",
+      "notes": "head/CLAUDE.md prepends 110 valid lines above ## Local Setup; freezing base/ findings into baseline must suppress head/ findings with active.length === 0."
+    }
+  ]
+}

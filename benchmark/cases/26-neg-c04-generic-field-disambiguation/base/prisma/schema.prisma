@@ -1,0 +1,16 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model AuditEvent {
+  id      String @id @default(cuid())
+  status  String
+  actorId String
+}
+
+model Order {
+  id         String @id @default(cuid())
+  status     String
+  totalCents Int
+}

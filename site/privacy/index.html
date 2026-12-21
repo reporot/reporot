@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zero-Code-Egress Privacy Policy — RepoRot</title>
+  <meta name="description" content="RepoRot Privacy Policy: 100% local execution with zero source code egress, minimal cryptographic hash storage at api.reporot.com, and Merchant of Record billing privacy.">
+  <link rel="canonical" href="https://reporot.com/privacy">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">RR</span>
+        <span>RepoRot</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="/">Home</a>
+        <a href="/portal">License Portal</a>
+        <a href="/terms">Terms</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/refund">Refund</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="prose">
+    <div class="container container-narrow">
+      <h1>Privacy Policy (Zero-Code-Egress Architecture)</h1>
+      <div class="meta-line">Effective Date: December 21, 2026 · Canonical URL: https://reporot.com/privacy · Contact: support@reporot.com</div>
+
+      <div class="callout callout-ok">
+        <strong>Core Guarantee:</strong> Both the L1 open-source CLI (<code>reporot</code>) and the L2 commercial engine (<code>@reporot/pro</code>) execute <strong>100% locally</strong> on your workstation or your own GitHub Actions Runner. Zero source code, zero AI prompts, zero local JSONL session transcripts, zero environment secrets, and zero repository contents are ever transmitted to RepoRot servers.
+      </div>
+
+      <h2>1. What Never Leaves Your Machine or Runner</h2>
+      <ul>
+        <li><strong>L1 CLI (<code>npx reporot</code>):</strong> Operates entirely offline in local memory with zero outbound telemetry, analytics beacons, or network calls. Local Claude Code / Codex logs and repository files are read strictly in-process, and secret-bearing fields (such as <code>env</code> and <code>headers</code> in <code>.mcp.json</code>) are physically skipped.</li>
+        <li><strong>L2 Pro (<code>@reporot/pro</code>):</strong> All 4-language lexical analysis, Git diff inspection, baseline fingerprint matching, and Ed25519 signature verification run locally on your CI runner. When <code>reporot/reporot-action@v1</code> downloads the commercial tarball from <code>api.reporot.com</code>, only your signed <code>rprot_v1_...</code> license token is sent in the authorization header—no code, filenames, diff hunks, or commit messages are sent.</li>
+        <li><strong>Air-Gapped Mode:</strong> Teams vendoring <code>./vendor/reporot-pro-1.0.0.tgz</code> inside private repositories run with zero outbound network traffic of any kind.</li>
+      </ul>
+
+      <h2>2. Minimal Fulfillment Metadata Stored by <code>api.reporot.com</code></h2>
+      <p>
+        To issue offline Ed25519 certificates, enforce license tier boundaries, and honor refunds or disputes, our Cloudflare Worker fulfillment API (<code>https://api.reporot.com</code>) stores only the strict minimum cryptographic and transactional metadata in Cloudflare D1:
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data Field</th>
+              <th>Format Stored</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Creem License Key</td>
+              <td>Pepper-salted <code>SHA-256</code> hash only (raw key is never stored)</td>
+              <td>Authenticating <code>/portal</code> key exchange, bindings, and air-gap downloads</td>
+            </tr>
+            <tr>
+              <td>Bound Repos / Org</td>
+              <td><code>SHA-256</code> hashes of lowercase <code>owner/repo</code> or <code>org</code> slugs</td>
+              <td>Embedding into signed offline tokens without storing plaintext private repo names</td>
+            </tr>
+            <tr>
+              <td>Checkout &amp; Order IDs</td>
+              <td>Creem opaque order/checkout identifiers &amp; tier (<code>indie</code> / <code>team</code>)</td>
+              <td>Idempotent webhook provisioning and automated refund/dispute revocation</td>
+            </tr>
+            <tr>
+              <td>License State</td>
+              <td><code>status</code> (active/revoked), <code>rebind_count</code>, <code>updates_until</code></td>
+              <td>Enforcing 1-year update window, 1 free Team typo rebind, and revocation</td>
+            </tr>
+            <tr>
+              <td>Air-Gap Consent Log</td>
+              <td>UTC timestamp (<code>airgap_downloaded_at</code>)</td>
+              <td>Verifiable record of EU Directive 2011/83/EU Art. 16(m) express download consent</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>3. Merchant of Record Billing Privacy</h2>
+      <p>
+        All commercial payments, VAT/sales tax collection, tax invoice generation, and payment method processing are handled exclusively by our Merchant of Record, <strong>Creem.io</strong>. RepoRot never receives, processes, or stores your credit card number, bank details, or billing address. Please consult Creem.io's privacy notice for details on their payment processing practices.
+      </p>
+
+      <h2>4. Website Hosting, Cookies &amp; Logs</h2>
+      <p>
+        <code>https://reporot.com</code> is a static website hosted on Cloudflare Pages with zero third-party advertising trackers, zero behavioral analytics pixels, and zero marketing cookies. Standard edge network request logs (IP address, request path, status code) may be processed transiently by Cloudflare for DDoS mitigation and operational security.
+      </p>
+
+      <h2>5. Support Communications &amp; Data Requests</h2>
+      <p>
+        If you email <a href="mailto:support@reporot.com">support@reporot.com</a> (for example, for a Team organization transfer, refund inquiry, or L3 Cloud waitlist request), we retain your email correspondence solely to resolve your request. You may request access to or deletion of support correspondence and non-mandatory fulfillment metadata at any time by writing to <a href="mailto:support@reporot.com">support@reporot.com</a> (subject to statutory tax and chargeback record retention requirements).
+      </p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/portal">Portal</a>
+        <a href="/terms">Terms &amp; EULA</a>
+        <a href="/refund">Refund Policy</a>
+        <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="mailto:support@reporot.com">support@reporot.com</a>
+      </div>
+      <div class="watermark">npx reporot · reporot.com</div>
+    </div>
+  </footer>
+</body>
+</html>

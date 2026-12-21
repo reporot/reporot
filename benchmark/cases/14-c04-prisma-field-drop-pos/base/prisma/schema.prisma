@@ -1,0 +1,11 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Subscription {
+  id             String   @id @default(cuid())
+  accountId      String   @map("account_id")
+  legacyPlanCode String   @map("legacy_plan_code")
+  active         Boolean  @default(true)
+}

@@ -1,0 +1,13 @@
+openapi: 3.1.0
+info:
+  title: Invoicing API
+  version: 1.0.0
+components:
+  schemas:
+    Invoice:
+      type: object
+      properties:
+        invoice_id:
+          type: string
+        total_cents:
+          type: integer
