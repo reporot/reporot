@@ -1,13 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Transform } from 'node:stream';
+import zlib from 'node:zlib';
 import { doesCwdBelongToRepo, type RepoAttributionTarget } from './worktree.js';
 
 export type AgentKind = 'claude' | 'codex';
 
 export const MAX_FULL_PARSE_LINE_BYTES = 262_144; // 256 KB threshold (v3.2 Spec 2.1.3)
-const HEADER_PROBE_BYTES = 4096;
+export const HEADER_PROBE_BYTES = 65_536; // 64 KB header cwd probe (v1.1.0)
 const STREAM_CHUNK_BYTES = 65_536;
 const OVERSIZED_HEAD_KEEP_BYTES = 16_384;
+
+const createZstdDecompressFn: (() => Transform) | undefined = (
+  zlib as unknown as { createZstdDecompress?: () => Transform }
+).createZstdDecompress;
 
 export interface ExtractedToolCall {
   id?: string;
@@ -45,11 +51,13 @@ export interface NormalizedSessionEvent {
   subtype?: string;
   timestampMs: number | null;
   sessionId?: string;
+  messageId?: string;
   cwd?: string;
   model?: string;
   isSidechain: boolean;
   isCompactBoundary: boolean;
   usage: NormalizedTurnUsage | null;
+  codexTotalTokens?: number;
   codexRateLimitPrimaryPct?: number;
   codexRateLimitResetsAt?: number;
   codexWeeklyUsedPct?: number;
@@ -96,7 +104,7 @@ const SKIPPED_SESSION_SUBDIRS = new Set([
 ]);
 
 /**
- * Recursively discover `.jsonl` files under a session root directory, skipping symlinks and non-session bulk caches.
+ * Recursively discover `.jsonl` and `.jsonl.zst` files under a session root directory, skipping symlinks and non-session bulk caches.
  */
 export async function discoverJsonlFiles(rootDir: string): Promise<string[]> {
   const results: string[] = [];
@@ -124,7 +132,10 @@ export async function discoverJsonlFiles(rootDir: string): Promise<string[]> {
         if (!SKIPPED_SESSION_SUBDIRS.has(entry.name)) {
           stack.push(full);
         }
-      } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+      } else if (
+        entry.isFile() &&
+        (entry.name.endsWith('.jsonl') || entry.name.endsWith('.jsonl.zst'))
+      ) {
         results.push(full);
       }
     }
@@ -134,35 +145,63 @@ export async function discoverJsonlFiles(rootDir: string): Promise<string[]> {
 }
 
 /**
- * Extract `cwd` from up to the first 4096 bytes of a JSONL session file.
+ * Extract `cwd` from up to the first 64KB of a JSONL session file.
+ * Scans complete JSON lines sequentially (handling queue-operation / large early prompts)
+ * and falls back to a regex scan across the full 64KB header chunk.
  */
 export function extractCwdFromHeaderChunk(buf: Buffer, bytesRead: number): string | null {
   if (bytesRead <= 0) return null;
   const text = buf.subarray(0, bytesRead).toString('utf8');
-  const nlIdx = text.indexOf('\n');
-  if (nlIdx > 0) {
-    const firstLine = text.slice(0, nlIdx).trim();
-    if (firstLine.startsWith('{')) {
+
+  let start = 0;
+  while (start < text.length) {
+    const nlIdx = text.indexOf('\n', start);
+    if (nlIdx === -1) break;
+    const line = text.slice(start, nlIdx).trim();
+    start = nlIdx + 1;
+    if (!line.startsWith('{')) continue;
+    try {
+      const obj = JSON.parse(line) as Record<string, unknown>;
+      if (typeof obj.cwd === 'string' && obj.cwd.length > 0) return obj.cwd;
+      const payload = obj.payload as Record<string, unknown> | undefined;
+      if (payload && typeof payload.cwd === 'string' && payload.cwd.length > 0) {
+        return payload.cwd;
+      }
+    } catch {
+      // continue scanning subsequent complete lines / regex fallback
+    }
+  }
+
+  // Also parse a trailing complete JSON line when the file has no trailing newline
+  if (start < text.length) {
+    const tailLine = text.slice(start).trim();
+    if (tailLine.startsWith('{') && tailLine.endsWith('}')) {
       try {
-        const obj = JSON.parse(firstLine) as Record<string, unknown>;
-        const direct = typeof obj.cwd === 'string' ? obj.cwd : null;
-        if (direct) return direct;
+        const obj = JSON.parse(tailLine) as Record<string, unknown>;
+        if (typeof obj.cwd === 'string' && obj.cwd.length > 0) return obj.cwd;
         const payload = obj.payload as Record<string, unknown> | undefined;
-        if (payload && typeof payload.cwd === 'string') return payload.cwd;
+        if (payload && typeof payload.cwd === 'string' && payload.cwd.length > 0) {
+          return payload.cwd;
+        }
       } catch {
         // fall through to regex probe
       }
     }
   }
 
-  // Regex fallback across first 4KB (handles multiple early metadata lines or >4KB first line)
-  const m = /"cwd"\s*:\s*"((?:\\.|[^"\\])*)"/.exec(text);
-  if (!m) return null;
-  try {
-    return JSON.parse(`"${m[1]}"`) as string;
-  } catch {
-    return m[1];
+  // Regex fallback across entire 64KB header text (handles >64KB lines or truncated lines)
+  const re = /"cwd"\s*:\s*"((?:\\.|[^"\\])*)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    if (!m[1]) continue;
+    try {
+      const decoded = JSON.parse(`"${m[1]}"`) as string;
+      if (decoded) return decoded;
+    } catch {
+      return m[1];
+    }
   }
+  return null;
 }
 
 function parseTimestampMs(raw: unknown): number | null {
@@ -256,6 +295,9 @@ function normalizeParsedEvent(
     (typeof payload?.id === 'string' && payload.id) ||
     undefined;
 
+  const messageId =
+    typeof message?.id === 'string' && message.id.length > 0 ? message.id : undefined;
+
   const cwd =
     (typeof obj.cwd === 'string' && obj.cwd) ||
     (typeof payload?.cwd === 'string' && payload.cwd) ||
@@ -282,12 +324,24 @@ function normalizeParsedEvent(
 
   // Extract usage across Claude & Codex shapes
   let usageObj: Record<string, unknown> | undefined;
+  let codexTotalTokens: number | undefined;
   if (message?.usage && typeof message.usage === 'object') {
     usageObj = message.usage as Record<string, unknown>;
   } else if (obj.usage && typeof obj.usage === 'object') {
     usageObj = obj.usage as Record<string, unknown>;
   } else if (payload?.type === 'token_count' || payload?.info) {
     const info = payload.info as Record<string, unknown> | undefined;
+    const totalUsage =
+      info?.total_token_usage && typeof info.total_token_usage === 'object'
+        ? (info.total_token_usage as Record<string, unknown>)
+        : undefined;
+    if (
+      totalUsage &&
+      typeof totalUsage.total_tokens === 'number' &&
+      Number.isFinite(totalUsage.total_tokens)
+    ) {
+      codexTotalTokens = Math.floor(totalUsage.total_tokens);
+    }
     if (info?.last_token_usage && typeof info.last_token_usage === 'object') {
       usageObj = info.last_token_usage as Record<string, unknown>;
     } else if (payload.usage && typeof payload.usage === 'object') {
@@ -435,11 +489,13 @@ function normalizeParsedEvent(
     subtype,
     timestampMs,
     sessionId,
+    messageId,
     cwd,
     model,
     isSidechain,
     isCompactBoundary,
     usage,
+    codexTotalTokens,
     codexRateLimitPrimaryPct,
     codexRateLimitResetsAt,
     codexWeeklyUsedPct,
@@ -582,11 +638,263 @@ function finalizeOversizedEvent(
   };
 }
 
+export function mergeDuplicateMessageEvent(
+  target: NormalizedSessionEvent,
+  incoming: NormalizedSessionEvent
+): void {
+  target.rawByteLength += incoming.rawByteLength;
+  if (incoming.toolCalls.length > 0) {
+    target.toolCalls.push(...incoming.toolCalls);
+  }
+  if (incoming.toolResults.length > 0) {
+    target.toolResults.push(...incoming.toolResults);
+  }
+  if (incoming.toolSearchDetected) target.toolSearchDetected = true;
+  if (incoming.midSessionHarnessEdited) {
+    target.midSessionHarnessEdited = incoming.midSessionHarnessEdited;
+  }
+  if (incoming.isCompactBoundary) target.isCompactBoundary = true;
+  if (incoming.isSidechain) target.isSidechain = true;
+  if (incoming.model && !target.model) target.model = incoming.model;
+  if (incoming.timestampMs !== null) target.timestampMs = incoming.timestampMs;
+  // Keep usage ONLY ONCE, preferring the latest non-null usage snapshot on this message.id
+  if (incoming.usage !== null) {
+    target.usage = incoming.usage;
+  }
+  if (incoming.codexRateLimitPrimaryPct !== undefined) {
+    target.codexRateLimitPrimaryPct = incoming.codexRateLimitPrimaryPct;
+  }
+  if (incoming.codexRateLimitResetsAt !== undefined) {
+    target.codexRateLimitResetsAt = incoming.codexRateLimitResetsAt;
+  }
+  if (incoming.codexWeeklyUsedPct !== undefined) {
+    target.codexWeeklyUsedPct = incoming.codexWeeklyUsedPct;
+  }
+}
+
 /**
- * 3-Stage Streaming Anti-OOM JSONL Session Reader (v3.2 Spec 2.1.3):
+ * Fast Step 2 header probe for `.jsonl.zst` archives: decompresses ONLY up to HEADER_PROBE_BYTES (64KB)
+ * and immediately destroys both streams without decompressing the rest of the archive.
+ */
+async function probeZstdHeaderCwd(
+  filePath: string,
+  sharedHeaderBuf: Buffer
+): Promise<string | null> {
+  if (typeof createZstdDecompressFn !== 'function') return null;
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    let filled = 0;
+    const fileStream = fs.createReadStream(filePath, { highWaterMark: 16_384 });
+    const decompressor = createZstdDecompressFn();
+
+    const finish = (cwd: string | null) => {
+      if (settled) return;
+      settled = true;
+      fileStream.unpipe(decompressor);
+      fileStream.destroy();
+      decompressor.destroy();
+      resolve(cwd);
+    };
+
+    fileStream.on('error', () => finish(null));
+    decompressor.on('error', () => {
+      finish(filled > 0 ? extractCwdFromHeaderChunk(sharedHeaderBuf, filled) : null);
+    });
+    decompressor.on('data', (chunk: Buffer | Uint8Array) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const toCopy = Math.min(buf.length, HEADER_PROBE_BYTES - filled);
+      if (toCopy > 0) {
+        buf.copy(sharedHeaderBuf, filled, 0, toCopy);
+        filled += toCopy;
+      }
+      if (filled >= HEADER_PROBE_BYTES) {
+        finish(extractCwdFromHeaderChunk(sharedHeaderBuf, filled));
+      }
+    });
+    decompressor.on('end', () => {
+      finish(extractCwdFromHeaderChunk(sharedHeaderBuf, filled));
+    });
+    decompressor.on('close', () => {
+      finish(filled > 0 ? extractCwdFromHeaderChunk(sharedHeaderBuf, filled) : null);
+    });
+
+    fileStream.pipe(decompressor);
+  });
+}
+
+function createJsonlLineScanner(params: {
+  agent: AgentKind;
+  isSubagentFile: boolean;
+  stats: ScanReaderStats;
+}): {
+  pushChunk: (chunkBuf: Buffer, bytesRead: number) => void;
+  finish: () => { events: NormalizedSessionEvent[]; detectedSessionId?: string };
+} {
+  const { agent, isSubagentFile, stats } = params;
+  const events: NormalizedSessionEvent[] = [];
+  const eventsByMessageId = new Map<string, NormalizedSessionEvent>();
+  let detectedSessionId: string | undefined;
+  let lastCodexTotalTokens: number | undefined;
+
+  let lineNumber = 0;
+  let pendingParts: Buffer[] = [];
+  let pendingBytes = 0;
+  let oversized: OversizedAccumulator | null = null;
+
+  const ingestEvent = (ev: NormalizedSessionEvent) => {
+    if (!detectedSessionId && ev.sessionId) {
+      detectedSessionId = ev.sessionId;
+    }
+
+    // Codex duplicate token_count snapshot guard: retain rate_limits while suppressing duplicate usage
+    if (agent === 'codex' && ev.codexTotalTokens !== undefined) {
+      if (lastCodexTotalTokens !== undefined && ev.codexTotalTokens === lastCodexTotalTokens) {
+        ev.usage = null;
+      } else {
+        lastCodexTotalTokens = ev.codexTotalTokens;
+      }
+    }
+
+    // Claude multi-chunk assistant response deduplication by message.id
+    if (ev.messageId) {
+      const existing = eventsByMessageId.get(ev.messageId);
+      if (existing) {
+        mergeDuplicateMessageEvent(existing, ev);
+        return;
+      }
+      eventsByMessageId.set(ev.messageId, ev);
+      events.push(ev);
+      return;
+    }
+
+    // Drop pure no-op log events (progress/queue-operation/file-history-snapshot) to keep Peak RSS low
+    const hasSignal =
+      ev.usage !== null ||
+      ev.toolCalls.length > 0 ||
+      ev.toolResults.length > 0 ||
+      ev.isCompactBoundary ||
+      ev.midSessionHarnessEdited !== undefined ||
+      ev.toolSearchDetected ||
+      ev.codexRateLimitPrimaryPct !== undefined ||
+      ev.wasOversized;
+    if (!hasSignal) return;
+
+    events.push(ev);
+  };
+
+  const flushNormalLine = (lineBuf: Buffer) => {
+    lineNumber++;
+    if (lineBuf.length === 0) return;
+    const end = lineBuf[lineBuf.length - 1] === 0x0d ? lineBuf.length - 1 : lineBuf.length;
+    if (end <= 0) return;
+    const str = lineBuf.toString('utf8', 0, end).trim();
+    if (!str.startsWith('{')) return;
+    try {
+      const obj = JSON.parse(str) as Record<string, unknown>;
+      ingestEvent(normalizeParsedEvent(obj, agent, lineNumber, end, isSubagentFile));
+    } catch {
+      // Malformed JSON line -> skip safely
+    }
+  };
+
+  const promoteToOversized = (extraSlice: Buffer) => {
+    if (!oversized) {
+      const headBuf = Buffer.concat(pendingParts);
+      const headStr = headBuf
+        .subarray(0, Math.min(headBuf.length, OVERSIZED_HEAD_KEEP_BYTES))
+        .toString('utf8');
+      const tailStart = Math.max(0, headBuf.length - 512);
+      oversized = {
+        headText: headStr,
+        rollingTail: headBuf.subarray(tailStart).toString('latin1'),
+        byteLength: pendingBytes,
+        foundFields: {},
+      };
+      scanOversizedSlice(headBuf.toString('latin1'), oversized);
+      pendingParts = [];
+      pendingBytes = 0;
+    }
+    if (extraSlice.length > 0) {
+      oversized.byteLength += extraSlice.length;
+      const sliceStr = extraSlice.toString('latin1');
+      const combinedWindow = oversized.rollingTail + sliceStr;
+      scanOversizedSlice(combinedWindow, oversized);
+      oversized.rollingTail = combinedWindow.slice(-512);
+    }
+  };
+
+  const pushChunk = (chunkBuf: Buffer, bytesRead: number) => {
+    let cursor = 0;
+    while (cursor < bytesRead) {
+      const nlPos = chunkBuf.indexOf(0x0a, cursor);
+      const hasNewline = nlPos !== -1 && nlPos < bytesRead;
+      const segEnd = hasNewline ? nlPos : bytesRead;
+      const segLen = segEnd - cursor;
+
+      if (oversized) {
+        if (segLen > 0) {
+          promoteToOversized(chunkBuf.subarray(cursor, segEnd));
+        }
+        if (hasNewline) {
+          lineNumber++;
+          stats.oversizedLinesStreamed++;
+          ingestEvent(finalizeOversizedEvent(oversized, agent, lineNumber, isSubagentFile));
+          oversized = null;
+        }
+      } else if (pendingBytes + segLen > MAX_FULL_PARSE_LINE_BYTES) {
+        promoteToOversized(chunkBuf.subarray(cursor, segEnd));
+        if (hasNewline && oversized) {
+          lineNumber++;
+          stats.oversizedLinesStreamed++;
+          ingestEvent(finalizeOversizedEvent(oversized, agent, lineNumber, isSubagentFile));
+          oversized = null;
+        }
+      } else {
+        if (hasNewline) {
+          if (pendingBytes === 0) {
+            flushNormalLine(chunkBuf.subarray(cursor, segEnd));
+          } else {
+            if (segLen > 0) {
+              pendingParts.push(Buffer.from(chunkBuf.subarray(cursor, segEnd)));
+            }
+            const full = Buffer.concat(pendingParts);
+            pendingParts = [];
+            pendingBytes = 0;
+            flushNormalLine(full);
+          }
+        } else if (segLen > 0) {
+          pendingParts.push(Buffer.from(chunkBuf.subarray(cursor, segEnd)));
+          pendingBytes += segLen;
+        }
+      }
+
+      cursor = hasNewline ? nlPos + 1 : bytesRead;
+    }
+  };
+
+  const finish = () => {
+    if (oversized) {
+      lineNumber++;
+      stats.oversizedLinesStreamed++;
+      ingestEvent(finalizeOversizedEvent(oversized, agent, lineNumber, isSubagentFile));
+      oversized = null;
+    } else if (pendingBytes > 0) {
+      flushNormalLine(Buffer.concat(pendingParts));
+      pendingParts = [];
+      pendingBytes = 0;
+    }
+    return { events, detectedSessionId };
+  };
+
+  return { pushChunk, finish };
+}
+
+/**
+ * 3-Stage Streaming Anti-OOM JSONL / JSONL.ZST Session Reader (v1.1.0):
  * - Step 1: `fs.stat` filters out files with `mtimeMs < sinceCutoffMs`
- * - Step 2: `fs.open` reads ONLY first 4096 bytes, extracts `cwd`, checks `doesCwdBelongToRepo`
- *   with zero subprocesses, and IMMEDIATELY closes `fd` if non-matching!
+ * - Step 2: Reads ONLY first 64KB (or decompresses <=64KB for `.jsonl.zst`), extracts `cwd`,
+ *   checks `doesCwdBelongToRepo` with zero subprocesses, and IMMEDIATELY closes/destroys if non-matching!
  * - Step 3: Streams matching logs in 64KB chunks; lines `> 262,144` bytes (256KB) bypass full
  *   `JSON.parse` via lightweight `O(N)` sliding window extractor so Peak RSS stays `< 64MB`!
  */
@@ -646,9 +954,72 @@ export async function readRepoSessionsStreaming(params: {
       continue;
     }
 
+    const isZstd = item.filePath.endsWith('.jsonl.zst');
+    const isSubagentFile =
+      /[\\/]subagents[\\/]/i.test(item.filePath) ||
+      /^agent-/i.test(path.basename(item.filePath));
+
+    if (isZstd) {
+      // Gracefully skip .zst on older Node runtimes without built-in zstd support
+      if (typeof createZstdDecompressFn !== 'function') {
+        continue;
+      }
+
+      // Step 2: Decompress ONLY up to first 64KB to verify repo ownership
+      const headerCwd = await probeZstdHeaderCwd(item.filePath, sharedHeaderBuf);
+      if (!doesCwdBelongToRepo(headerCwd, params.target)) {
+        stats.skippedByHeaderCwd++;
+        continue;
+      }
+
+      stats.matchedRepoSessions++;
+      const scanner = createJsonlLineScanner({
+        agent: item.agent,
+        isSubagentFile,
+        stats,
+      });
+
+      // Step 3: Stream decompressed chunks through identical line/oversized state machine
+      const fileStream = fs.createReadStream(item.filePath, {
+        highWaterMark: STREAM_CHUNK_BYTES,
+      });
+      const decompressor = createZstdDecompressFn();
+      fileStream.on('error', (err) => decompressor.destroy(err));
+      fileStream.pipe(decompressor);
+
+      try {
+        for await (const rawChunk of decompressor) {
+          const buf = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk as Uint8Array);
+          stats.totalBytesStreamed += buf.length;
+          scanner.pushChunk(buf, buf.length);
+        }
+      } catch {
+        // Corrupted/truncated zstd archive -> preserve valid events already parsed
+      } finally {
+        fileStream.unpipe(decompressor);
+        fileStream.destroy();
+        decompressor.destroy();
+      }
+
+      const { events, detectedSessionId } = scanner.finish();
+      const sessionId =
+        detectedSessionId ?? path.basename(item.filePath).replace(/\.jsonl(?:\.zst)?$/i, '');
+
+      sessions.push({
+        agent: item.agent,
+        filePath: item.filePath,
+        sessionId,
+        cwd: headerCwd!,
+        isSubagentFile,
+        mtimeMs: st.mtimeMs,
+        events,
+      });
+      continue;
+    }
+
     const fd = await fs.promises.open(item.filePath, 'r');
     try {
-      // Step 2: Read ONLY first 4096 bytes to verify repo ownership
+      // Step 2: Read ONLY first 64KB to verify repo ownership
       const { bytesRead: headerBytes } = await fd.read(sharedHeaderBuf, 0, HEADER_PROBE_BYTES, 0);
       const headerCwd = extractCwdFromHeaderChunk(sharedHeaderBuf, headerBytes);
       if (!doesCwdBelongToRepo(headerCwd, params.target)) {
@@ -657,129 +1028,30 @@ export async function readRepoSessionsStreaming(params: {
       }
 
       stats.matchedRepoSessions++;
-      const isSubagentFile =
-        /[\\/]subagents[\\/]/i.test(item.filePath) ||
-        /^agent-/i.test(path.basename(item.filePath));
-      const events: NormalizedSessionEvent[] = [];
+      const scanner = createJsonlLineScanner({
+        agent: item.agent,
+        isSubagentFile,
+        stats,
+      });
 
       // Step 3: Serial chunked streaming line scanner from byte 0
       let fileOffset = 0;
-      let lineNumber = 0;
-      let pendingParts: Buffer[] = [];
-      let pendingBytes = 0;
-      let oversized: OversizedAccumulator | null = null;
-
-      const flushNormalLine = (lineBuf: Buffer) => {
-        lineNumber++;
-        if (lineBuf.length === 0) return;
-        const end = lineBuf[lineBuf.length - 1] === 0x0d ? lineBuf.length - 1 : lineBuf.length;
-        if (end <= 0) return;
-        const str = lineBuf.toString('utf8', 0, end).trim();
-        if (!str.startsWith('{')) return;
-        try {
-          const obj = JSON.parse(str) as Record<string, unknown>;
-          events.push(normalizeParsedEvent(obj, item.agent, lineNumber, end, isSubagentFile));
-        } catch {
-          // Malformed JSON line -> skip safely
-        }
-      };
-
-      const promoteToOversized = (extraSlice: Buffer) => {
-        if (!oversized) {
-          const headBuf = Buffer.concat(pendingParts);
-          const headStr = headBuf
-            .subarray(0, Math.min(headBuf.length, OVERSIZED_HEAD_KEEP_BYTES))
-            .toString('utf8');
-          const tailStart = Math.max(0, headBuf.length - 512);
-          oversized = {
-            headText: headStr,
-            rollingTail: headBuf.subarray(tailStart).toString('latin1'),
-            byteLength: pendingBytes,
-            foundFields: {},
-          };
-          scanOversizedSlice(headBuf.toString('latin1'), oversized);
-          pendingParts = [];
-          pendingBytes = 0;
-        }
-        if (extraSlice.length > 0) {
-          oversized.byteLength += extraSlice.length;
-          const sliceStr = extraSlice.toString('latin1');
-          const combinedWindow = oversized.rollingTail + sliceStr;
-          scanOversizedSlice(combinedWindow, oversized);
-          oversized.rollingTail = combinedWindow.slice(-512);
-        }
-      };
-
       while (true) {
         const { bytesRead } = await fd.read(sharedChunkBuf, 0, STREAM_CHUNK_BYTES, fileOffset);
         if (bytesRead <= 0) break;
         fileOffset += bytesRead;
         stats.totalBytesStreamed += bytesRead;
-
-        let cursor = 0;
-        while (cursor < bytesRead) {
-          const nlPos = sharedChunkBuf.indexOf(0x0a, cursor);
-          const hasNewline = nlPos !== -1 && nlPos < bytesRead;
-          const segEnd = hasNewline ? nlPos : bytesRead;
-          const segLen = segEnd - cursor;
-
-          if (oversized) {
-            if (segLen > 0) {
-              promoteToOversized(sharedChunkBuf.subarray(cursor, segEnd));
-            }
-            if (hasNewline) {
-              lineNumber++;
-              stats.oversizedLinesStreamed++;
-              events.push(finalizeOversizedEvent(oversized, item.agent, lineNumber, isSubagentFile));
-              oversized = null;
-            }
-          } else if (pendingBytes + segLen > MAX_FULL_PARSE_LINE_BYTES) {
-            promoteToOversized(sharedChunkBuf.subarray(cursor, segEnd));
-            if (hasNewline && oversized) {
-              lineNumber++;
-              stats.oversizedLinesStreamed++;
-              events.push(finalizeOversizedEvent(oversized, item.agent, lineNumber, isSubagentFile));
-              oversized = null;
-            }
-          } else {
-            if (hasNewline) {
-              if (pendingBytes === 0) {
-                flushNormalLine(sharedChunkBuf.subarray(cursor, segEnd));
-              } else {
-                if (segLen > 0) {
-                  pendingParts.push(Buffer.from(sharedChunkBuf.subarray(cursor, segEnd)));
-                }
-                const full = Buffer.concat(pendingParts);
-                pendingParts = [];
-                pendingBytes = 0;
-                flushNormalLine(full);
-              }
-            } else if (segLen > 0) {
-              pendingParts.push(Buffer.from(sharedChunkBuf.subarray(cursor, segEnd)));
-              pendingBytes += segLen;
-            }
-          }
-
-          cursor = hasNewline ? nlPos + 1 : bytesRead;
-        }
+        scanner.pushChunk(sharedChunkBuf, bytesRead);
       }
 
-      // Handle trailing final line without newline
-      if (oversized) {
-        lineNumber++;
-        stats.oversizedLinesStreamed++;
-        events.push(finalizeOversizedEvent(oversized, item.agent, lineNumber, isSubagentFile));
-      } else if (pendingBytes > 0) {
-        flushNormalLine(Buffer.concat(pendingParts));
-      }
-
-      const detectedSessionId =
-        events.find((e) => e.sessionId)?.sessionId ?? path.basename(item.filePath, '.jsonl');
+      const { events, detectedSessionId } = scanner.finish();
+      const sessionId =
+        detectedSessionId ?? path.basename(item.filePath).replace(/\.jsonl(?:\.zst)?$/i, '');
 
       sessions.push({
         agent: item.agent,
         filePath: item.filePath,
-        sessionId: detectedSessionId,
+        sessionId,
         cwd: headerCwd!,
         isSubagentFile,
         mtimeMs: st.mtimeMs,

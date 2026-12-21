@@ -99,6 +99,9 @@ const SHELL_FENCE_LANGS = new Set([
 const GENERATED_OUTPUT_LINE_RE =
   /\b(?:written to|writes? to|outputs? to|generates?|generated at|generated in|generated into|emits? to|emitted to|saves? to|saved to|bundles? to|compiles? to|packs? to)\b/i;
 
+const GITIGNORE_OR_CONDITIONAL_PATH_LINE_RE =
+  /(?:^|[^\w])\.gitignore\b|\bgitignored\b|\bwhen\s+(?:already\s+)?in(?:side)?\b/i;
+
 const GENERATED_PATH_PREFIX_RE =
   /^(?:\.\/)?(?:dist|build|out|target|coverage|\.next|\.nuxt|\.turbo|node_modules|vendor|reporot-fixes)\//i;
 
@@ -195,8 +198,13 @@ function getAllowedScriptsForDoc(
     }
   }
 
-  // If root doc in a monorepo references workspace scripts, include workspace union
-  if (pkgMap.isMonorepo && (docDir === '.' || docDir === 'docs')) {
+  // If root/docs/primary-harness doc in a monorepo (or hybrid repo with no root package.json)
+  // references workspace/child scripts, include workspace union
+  const hasRootPkg = pkgMap.byDir.has('');
+  if (
+    (pkgMap.isMonorepo || (!hasRootPkg && pkgMap.byDir.size >= 1)) &&
+    (docDir === '.' || docDir === 'docs' || isPrimaryHarnessFile(docRelPath))
+  ) {
     for (const s of pkgMap.allScriptsUnion) allowed.add(s);
   }
 
@@ -320,7 +328,11 @@ function doesRepoPathExist(
   docRelPath: string,
   inventory: RepoInventory
 ): boolean {
-  const cleaned = rawCandidate.replace(/#.*$/, '').replace(/\?.*$/, '').replace(/:\d+(?::\d+)?$/, '');
+  const cleaned = rawCandidate
+    .replace(/#.*$/, '')
+    .replace(/\?.*$/, '')
+    .replace(/:\d+(?::\d+)?$/, '')
+    .replace(/\/+$/, '');
   const docDir = path.posix.dirname(docRelPath);
 
   const candidates = new Set<string>();
@@ -407,6 +419,7 @@ export function auditSingleDocument(params: {
 }): RawFinding[] {
   const { doc, inventory, pkgScripts, tombstone } = params;
   const findings: RawFinding[] = [];
+  const seenInDoc = new Set<string>();
   const primaryHarness = isPrimaryHarnessFile(doc.relPath);
 
   const pushFinding = (
@@ -421,6 +434,9 @@ export function auditSingleDocument(params: {
     fixable = false
   ) => {
     if (isLineIgnoredByComment(doc.rawLines, line - 1, ruleId)) return;
+    const dedupeKey = `${ruleId}|${line}|${entity}`;
+    if (seenInDoc.has(dedupeKey)) return;
+    seenInDoc.add(dedupeKey);
     findings.push({
       ruleId,
       severity,
@@ -557,6 +573,7 @@ export function auditSingleDocument(params: {
     const inlineCodeRe = /`([^`]+)`/g;
     let codeMatch: RegExpExecArray | null;
     const lineHasGeneratedVerb = GENERATED_OUTPUT_LINE_RE.test(ln.raw);
+    const lineHasGitignoreOrConditionalPath = GITIGNORE_OR_CONDITIONAL_PATH_LINE_RE.test(ln.raw);
 
     while ((codeMatch = inlineCodeRe.exec(ln.raw)) !== null) {
       const span = codeMatch[1].trim();
@@ -606,7 +623,7 @@ export function auditSingleDocument(params: {
               'Active Harness Penetrates Archive/Deprecated Directory',
               `Active harness '${doc.relPath}' references archived/deprecated path '${span}'.`
             );
-          } else {
+          } else if (!lineHasGitignoreOrConditionalPath) {
             pushFinding(
               'D-01',
               'high',

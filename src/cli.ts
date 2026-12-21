@@ -13,6 +13,7 @@ import {
 } from './engines/session/index.js';
 import {
   auditRepoDocs,
+  isPrimaryHarnessFile,
   type DocsAuditReport,
   type ExposedContractSurface,
 } from './engines/docs/index.js';
@@ -224,6 +225,15 @@ function printSessionSection(report: SessionForensicsReport): void {
   }
 }
 
+function printDocFinding(f: Finding): void {
+  console.log(
+    `  [${f.ruleId}] (${f.severity.toUpperCase()}) ${f.file}:${f.line} — ${f.message} [fp:${f.fingerprint}]`
+  );
+  if (f.suggestion) {
+    console.log(`         Fix: ${f.suggestion}`);
+  }
+}
+
 function printDocsSection(report: DocsAuditReport): void {
   console.log(
     `\n=== Engine 2: Documentation & AI Harness Rot Audit (${report.auditedDocsCount} files) ===`
@@ -247,13 +257,45 @@ function printDocsSection(report: DocsAuditReport): void {
     console.log('✓ 0 active documentation or AI harness rot findings detected.');
     return;
   }
-  for (const f of report.findings) {
-    console.log(
-      `  [${f.ruleId}] (${f.severity.toUpperCase()}) ${f.file}:${f.line} — ${f.message} [fp:${f.fingerprint}]`
-    );
-    if (f.suggestion) {
-      console.log(`         Fix: ${f.suggestion}`);
+  if (report.findings.length <= 30) {
+    for (const f of report.findings) {
+      printDocFinding(f);
     }
+    return;
+  }
+
+  const primaryFindings: Finding[] = [];
+  const secondaryFindings: Finding[] = [];
+  for (const f of report.findings) {
+    if (isPrimaryHarnessFile(f.file) || !f.file.includes('/')) {
+      primaryFindings.push(f);
+    } else {
+      secondaryFindings.push(f);
+    }
+  }
+
+  for (const f of primaryFindings) {
+    printDocFinding(f);
+  }
+
+  const secondaryDisplayLimit = 15;
+  for (const f of secondaryFindings.slice(0, secondaryDisplayLimit)) {
+    printDocFinding(f);
+  }
+
+  const hiddenSecondary = secondaryFindings.slice(secondaryDisplayLimit);
+  if (hiddenSecondary.length > 0) {
+    const byRule = new Map<string, number>();
+    for (const f of hiddenSecondary) {
+      byRule.set(f.ruleId, (byRule.get(f.ruleId) ?? 0) + 1);
+    }
+    const ruleSummary = Array.from(byRule.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([ruleId, count]) => `${ruleId}: ${count}`)
+      .join(', ');
+    console.log(
+      `  ... +${hiddenSecondary.length} more finding(s) in secondary docs (by rule: ${ruleSummary}) — pass --json for full list or run 'npx reporot init-ci' to freeze legacy baseline.`
+    );
   }
 }
 
@@ -270,7 +312,7 @@ function printCausalSection(join: CausalWasteJoinReport): void {
 }
 
 function printHelp(): void {
-  console.log(`RepoRot v1.0.1 — Stop AI Harness Rot & Stale Repo Contracts.
+  console.log(`RepoRot v1.1.0 — Stop AI Harness Rot & Stale Repo Contracts.
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
@@ -330,7 +372,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     return 0;
   }
   if (args.subcommand === 'version') {
-    console.log('1.0.1');
+    console.log('1.1.0');
     return 0;
   }
 

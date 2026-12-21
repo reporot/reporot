@@ -1,6 +1,6 @@
 {
   "name": "reporot",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Stop AI Harness Rot & Stale Repo Contracts. Zero-token local CLI for AI coding quota waste forensics & rotting AGENTS.md / CLAUDE.md / .cursor/rules audits.",
   "license": "MIT",
   "author": "Peter <371515570+peter9990909-dev@users.noreply.github.com>",

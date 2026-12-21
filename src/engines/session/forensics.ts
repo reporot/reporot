@@ -3,9 +3,11 @@ import path from 'node:path';
 import type { ConfidenceMode, SessionRuleId } from '../../protocol/index.js';
 import {
   discoverJsonlFiles,
+  mergeDuplicateMessageEvent,
   readRepoSessionsStreaming,
   type AgentKind,
   type MatchedSessionLog,
+  type NormalizedSessionEvent,
   type NormalizedTurnUsage,
   type ScanReaderStats,
 } from './reader.js';
@@ -438,12 +440,18 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
     if (agents.includes('codex')) {
       const codexDir = options.codexHomeDir ?? getCodexHomeDir();
       const sessionsDir = path.join(codexDir, 'sessions');
-      const searchRoot = fs.existsSync(sessionsDir) ? sessionsDir : codexDir;
-      tasks.push(
-        discoverJsonlFiles(searchRoot).then((found) =>
-          found.map((filePath) => ({ agent: 'codex' as const, filePath }))
-        )
-      );
+      const archivedDir = path.join(codexDir, 'archived_sessions');
+      const codexRoots: string[] = [];
+      if (fs.existsSync(sessionsDir)) codexRoots.push(sessionsDir);
+      if (fs.existsSync(archivedDir)) codexRoots.push(archivedDir);
+      if (codexRoots.length === 0) codexRoots.push(codexDir);
+      for (const searchRoot of codexRoots) {
+        tasks.push(
+          discoverJsonlFiles(searchRoot).then((found) =>
+            found.map((filePath) => ({ agent: 'codex' as const, filePath }))
+          )
+        );
+      }
     }
     const groups = await Promise.all(tasks);
     for (const g of groups) candidateFiles.push(...g);
@@ -475,6 +483,7 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
     enableToolSearchEnv:
       options.enableToolSearchEnv ??
       /^(1|true|yes|auto)$/i.test(process.env.ENABLE_TOOL_SEARCH ?? ''),
+    releaseEventsAfterAnalysis: true,
   });
   const tEnd = performance.now();
 
@@ -487,6 +496,60 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
   return report;
 }
 
+function deduplicateEventsIfNeeded(
+  agent: AgentKind,
+  events: NormalizedSessionEvent[]
+): NormalizedSessionEvent[] {
+  const seenMsgIds = new Set<string>();
+  let needsDedup = false;
+  let prevTotalTokens: number | undefined;
+  for (const ev of events) {
+    if (ev.messageId) {
+      if (seenMsgIds.has(ev.messageId)) {
+        needsDedup = true;
+        break;
+      }
+      seenMsgIds.add(ev.messageId);
+    }
+    if (agent === 'codex' && ev.codexTotalTokens !== undefined && ev.usage !== null) {
+      if (prevTotalTokens !== undefined && ev.codexTotalTokens === prevTotalTokens) {
+        needsDedup = true;
+        break;
+      }
+      prevTotalTokens = ev.codexTotalTokens;
+    }
+  }
+  if (!needsDedup) return events;
+
+  const out: NormalizedSessionEvent[] = [];
+  const byMessageId = new Map<string, NormalizedSessionEvent>();
+  let lastTotalTokens: number | undefined;
+  for (const rawEv of events) {
+    const ev: NormalizedSessionEvent = {
+      ...rawEv,
+      toolCalls: [...rawEv.toolCalls],
+      toolResults: [...rawEv.toolResults],
+    };
+    if (agent === 'codex' && ev.codexTotalTokens !== undefined) {
+      if (lastTotalTokens !== undefined && ev.codexTotalTokens === lastTotalTokens) {
+        ev.usage = null;
+      } else {
+        lastTotalTokens = ev.codexTotalTokens;
+      }
+    }
+    if (ev.messageId) {
+      const existing = byMessageId.get(ev.messageId);
+      if (existing) {
+        mergeDuplicateMessageEvent(existing, ev);
+        continue;
+      }
+      byMessageId.set(ev.messageId, ev);
+    }
+    out.push(ev);
+  }
+  return out;
+}
+
 export function analyzeMatchedSessions(params: {
   sessions: MatchedSessionLog[];
   readerStats: ScanReaderStats;
@@ -495,6 +558,7 @@ export function analyzeMatchedSessions(params: {
   plan: NormalizedBillingPlan;
   sinceDays: number;
   enableToolSearchEnv?: boolean;
+  releaseEventsAfterAnalysis?: boolean;
 }): SessionForensicsReport {
   const { sessions, readerStats, repoRoot, gitCommonDir, plan, sinceDays } = params;
   const hide5hBlockMetric = plan === 'ultra';
@@ -642,6 +706,8 @@ export function analyzeMatchedSessions(params: {
     // Codex rate_limits.primary.used_percent tracking within session
     let prevCodexPct: number | null = null;
     let prevCodexResetsAt: number | undefined;
+    let codexPctSampleCount = 0;
+    let firstCodexPctResetsAt: number | undefined;
 
     let pendingErrorsForNextUsage: Array<{
       toolName: string;
@@ -650,7 +716,9 @@ export function analyzeMatchedSessions(params: {
       errorSnippet?: string;
     }> = [];
 
-    for (const ev of session.events) {
+    const sessionEvents = deduplicateEventsIfNeeded(session.agent, session.events);
+
+    for (const ev of sessionEvents) {
       if (ev.isCompactBoundary) {
         pendingCompactReset = true;
         activeGiantReplayTokens = 0;
@@ -669,10 +737,12 @@ export function analyzeMatchedSessions(params: {
       // Codex native quota delta tracking
       if (session.agent === 'codex' && ev.codexRateLimitPrimaryPct !== undefined) {
         const pct = ev.codexRateLimitPrimaryPct;
+        codexPctSampleCount++;
         if (prevCodexPct === null) {
           // Only count delta once we have two samples, OR if single-event rollout started from 0 in synthetic fixture
           prevCodexPct = pct;
           prevCodexResetsAt = ev.codexRateLimitResetsAt;
+          firstCodexPctResetsAt = ev.codexRateLimitResetsAt;
         } else if (
           (ev.codexRateLimitResetsAt !== undefined &&
             prevCodexResetsAt !== undefined &&
@@ -937,14 +1007,13 @@ export function analyzeMatchedSessions(params: {
       session.agent === 'codex' &&
       prevCodexPct !== null &&
       prevCodexPct > 0 &&
-      session.events.filter((e) => e.codexRateLimitPrimaryPct !== undefined).length === 1
+      codexPctSampleCount === 1
     ) {
-      const onlyEv = session.events.find((e) => e.codexRateLimitPrimaryPct !== undefined)!;
       if (
         globalLastCodexPct === null ||
-        (onlyEv.codexRateLimitResetsAt !== undefined &&
+        (firstCodexPctResetsAt !== undefined &&
           globalLastCodexResetsAt !== undefined &&
-          onlyEv.codexRateLimitResetsAt !== globalLastCodexResetsAt) ||
+          firstCodexPctResetsAt !== globalLastCodexResetsAt) ||
         prevCodexPct < globalLastCodexPct
       ) {
         codexNativePrimaryUsedPercent += prevCodexPct;
@@ -955,6 +1024,11 @@ export function analyzeMatchedSessions(params: {
     if (session.agent === 'codex' && prevCodexPct !== null) {
       globalLastCodexPct = prevCodexPct;
       globalLastCodexResetsAt = prevCodexResetsAt ?? globalLastCodexResetsAt;
+    }
+
+    // Memory hygiene: release per-session event buffer after Pass 2 completes
+    if (params.releaseEventsAfterAnalysis) {
+      session.events.length = 0;
     }
 
     // --- Rule S-03: Dead MCP Schema Tax (capped at first-turn net input, 15% discount if ENABLE_TOOL_SEARCH) ---

@@ -436,6 +436,9 @@ export function isActiveDocOrHarnessFile(relPath: string): boolean {
   if (/(?:^|\/)(?:archive|archived|deprecated|history|fixtures|__fixtures__)\//i.test(relPath)) {
     return false;
   }
+  if (/(?:^|\/)(?:\.scratch|\.opencode)\//i.test(relPath)) {
+    return false;
+  }
   const base = path.posix.basename(relPath);
   if (/^(?:CHANGELOG\.md|THIRD_PARTY_NOTICES\.md|LICENSE(?:\.md)?)$/i.test(base)) {
     return false;
