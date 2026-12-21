@@ -185,6 +185,13 @@ export interface S04ResidentBreakdown {
   files: Array<{ file: string; mode: 'full-always-apply' | 'frontmatter-metadata-only'; tokens: number }>;
 }
 
+export interface SessionTimingsMs {
+  discoveryMs: number;
+  streamParseMs: number;
+  analysisMs: number;
+  totalMs: number;
+}
+
 export interface SessionForensicsReport {
   repoRoot: string;
   gitCommonDir: string | null;
@@ -212,6 +219,7 @@ export interface SessionForensicsReport {
   s04Detail: S04ResidentBreakdown;
   failedToolExecutions: FailedToolExecution[];
   readerStats: ScanReaderStats;
+  timingsMs?: SessionTimingsMs;
 }
 
 export interface ScanSessionsOptions {
@@ -225,6 +233,7 @@ export interface ScanSessionsOptions {
   /** Optional explicit JSONL paths or directories for isolated unit testing */
   extraSessionDirs?: Array<{ agent: AgentKind; dir: string }>;
   enableToolSearchEnv?: boolean;
+  onProgress?: (statusText: string) => void;
 }
 
 function readRepoFileContainedNoSymlink(
@@ -397,12 +406,14 @@ export function measureResidentHarnessContext(repoRoot: string): S04ResidentBrea
  * Run Engine 1 (2026 Quota & Preventable Waste Forensics) for a target repository.
  */
 export async function scanRepoSessions(options: ScanSessionsOptions): Promise<SessionForensicsReport> {
+  const tStart = performance.now();
   const sinceDays = options.sinceDays ?? 30;
   const nowMs = options.nowMs ?? Date.now();
   const sinceCutoffMs = nowMs - sinceDays * 86_400_000;
   const plan = normalizeBillingPlan(options.plan);
   const agents: AgentKind[] = options.agents ?? ['claude', 'codex'];
 
+  options.onProgress?.('Engine 1: resolving repo identity & discovering local AI session ledgers...');
   const target = await resolveTargetRepoIdentity(options.repoPath);
 
   const candidateFiles: Array<{ agent: AgentKind; filePath: string }> = [];
@@ -413,29 +424,48 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
       for (const f of found) candidateFiles.push({ agent: d.agent, filePath: f });
     }
   } else {
+    const tasks: Array<Promise<Array<{ agent: AgentKind; filePath: string }>>> = [];
     if (agents.includes('claude')) {
       const claudeDir = options.claudeConfigDir ?? getClaudeConfigDir();
       const projectsDir = path.join(claudeDir, 'projects');
       const searchRoot = fs.existsSync(projectsDir) ? projectsDir : claudeDir;
-      const found = await discoverJsonlFiles(searchRoot);
-      for (const f of found) candidateFiles.push({ agent: 'claude', filePath: f });
+      tasks.push(
+        discoverJsonlFiles(searchRoot).then((found) =>
+          found.map((filePath) => ({ agent: 'claude' as const, filePath }))
+        )
+      );
     }
     if (agents.includes('codex')) {
       const codexDir = options.codexHomeDir ?? getCodexHomeDir();
       const sessionsDir = path.join(codexDir, 'sessions');
       const searchRoot = fs.existsSync(sessionsDir) ? sessionsDir : codexDir;
-      const found = await discoverJsonlFiles(searchRoot);
-      for (const f of found) candidateFiles.push({ agent: 'codex', filePath: f });
+      tasks.push(
+        discoverJsonlFiles(searchRoot).then((found) =>
+          found.map((filePath) => ({ agent: 'codex' as const, filePath }))
+        )
+      );
     }
+    const groups = await Promise.all(tasks);
+    for (const g of groups) candidateFiles.push(...g);
   }
+  const tAfterDiscovery = performance.now();
 
   const { sessions, stats } = await readRepoSessionsStreaming({
     files: candidateFiles,
     target,
     sinceCutoffMs,
+    onProgress: options.onProgress
+      ? (p) => {
+          const mb = (p.bytesStreamed / (1024 * 1024)).toFixed(1);
+          options.onProgress!(
+            `Engine 1: probing logs ${p.probedFiles}/${p.totalFiles} (matched ${p.matchedSessions}, streamed ${mb} MB)...`
+          );
+        }
+      : undefined,
   });
+  const tAfterStream = performance.now();
 
-  return analyzeMatchedSessions({
+  const report = analyzeMatchedSessions({
     sessions,
     readerStats: stats,
     repoRoot: target.repoRoot,
@@ -446,6 +476,15 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
       options.enableToolSearchEnv ??
       /^(1|true|yes|auto)$/i.test(process.env.ENABLE_TOOL_SEARCH ?? ''),
   });
+  const tEnd = performance.now();
+
+  report.timingsMs = {
+    discoveryMs: Number((tAfterDiscovery - tStart).toFixed(1)),
+    streamParseMs: Number((tAfterStream - tAfterDiscovery).toFixed(1)),
+    analysisMs: Number((tEnd - tAfterStream).toFixed(1)),
+    totalMs: Number((tEnd - tStart).toFixed(1)),
+  };
+  return report;
 }
 
 export function analyzeMatchedSessions(params: {

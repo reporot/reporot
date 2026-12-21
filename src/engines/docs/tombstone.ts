@@ -34,8 +34,18 @@ const DELETED_DECL_PATTERNS: RegExp[] = [
  * 2. Detects shallow clone (`.git/shallow` present and `< 5` parented commits) and gracefully skips `D-02`.
  * 3. Verifies 0 whole-word occurrences across ALL current non-doc source files before marking a symbol extinct.
  */
-export async function buildTombstoneIndex(inventory: RepoInventory): Promise<TombstoneIndex> {
+export async function buildTombstoneIndex(
+  inventory: RepoInventory,
+  docReferencedFilter?: ReadonlySet<string>
+): Promise<TombstoneIndex> {
   const repoRoot = inventory.realRepoRoot;
+
+  if (docReferencedFilter && docReferencedFilter.size === 0) {
+    return {
+      extinctDeletedSymbols: new Set(),
+      skippedDueToShallowClone: false,
+    };
+  }
 
   // Check if .git exists and whether it is a shallow clone
   let isShallow = false;
@@ -137,7 +147,9 @@ export async function buildTombstoneIndex(inventory: RepoInventory): Promise<Tom
     for (const re of DELETED_DECL_PATTERNS) {
       const m = re.exec(line);
       if (m && m[1] && m[1].length >= 6) {
-        deletedCandidates.add(m[1]);
+        if (!docReferencedFilter || docReferencedFilter.has(m[1])) {
+          deletedCandidates.add(m[1]);
+        }
         break;
       }
     }

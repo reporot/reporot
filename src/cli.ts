@@ -202,6 +202,14 @@ function printSessionSection(report: SessionForensicsReport): void {
       `Codex Native Quota Burn: ${report.codexNativePrimaryUsedPercent.toFixed(1)}% primary window used_percent`
     );
   }
+  if (report.timingsMs) {
+    const t = report.timingsMs;
+    const rs = report.readerStats;
+    const streamedMb = (rs.totalBytesStreamed / (1024 * 1024)).toFixed(2);
+    console.log(
+      `Timing: ${t.totalMs.toFixed(0)}ms (discover ${t.discoveryMs.toFixed(0)}ms · stream ${t.streamParseMs.toFixed(0)}ms · analyze ${t.analysisMs.toFixed(0)}ms | probed ${rs.totalFilesDiscovered} logs, matched ${rs.matchedRepoSessions}, ${streamedMb} MB)`
+    );
+  }
   for (const rule of Object.values(report.rules)) {
     if (rule.wastedApiEqUsd <= 0 && rule.occurrences === 0) continue;
     console.log(
@@ -220,6 +228,13 @@ function printDocsSection(report: DocsAuditReport): void {
   console.log(
     `\n=== Engine 2: Documentation & AI Harness Rot Audit (${report.auditedDocsCount} files) ===`
   );
+  if (report.timingsMs) {
+    const t = report.timingsMs;
+    const filesInfo = report.safeFilesCount !== undefined ? ` [${report.safeFilesCount} files]` : '';
+    console.log(
+      `Timing: ${t.totalMs.toFixed(0)}ms (inventory ${t.inventoryMs.toFixed(0)}ms${filesInfo} · docs ${t.docParseMs.toFixed(0)}ms · tombstone ${t.tombstoneMs.toFixed(0)}ms · rules ${t.rulesMs.toFixed(0)}ms · surface ${t.surfaceMs.toFixed(0)}ms)`
+    );
+  }
   if (report.tombstoneSkippedShallow && report.tombstoneNote) {
     console.log(`Note: ${report.tombstoneNote}`);
   }
@@ -255,7 +270,7 @@ function printCausalSection(join: CausalWasteJoinReport): void {
 }
 
 function printHelp(): void {
-  console.log(`RepoRot v1.0.0 — Stop AI Harness Rot & Stale Repo Contracts.
+  console.log(`RepoRot v1.0.1 — Stop AI Harness Rot & Stale Repo Contracts.
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
@@ -270,7 +285,44 @@ Usage:
 ${BRAND_WATERMARK}`);
 }
 
+function createLiveProgress(enabled: boolean, startedPerfMs: number) {
+  let active = false;
+  return {
+    update(statusText: string) {
+      if (!enabled) return;
+      active = true;
+      const elapsedSec = ((performance.now() - startedPerfMs) / 1000).toFixed(1);
+      const clipped = statusText.length > 92 ? statusText.slice(0, 89) + '...' : statusText;
+      process.stderr.write(`\r\x1b[K⏳ [${elapsedSec}s] ${clipped}`);
+    },
+    clear() {
+      if (!enabled || !active) return;
+      active = false;
+      process.stderr.write('\r\x1b[K');
+    },
+  };
+}
+
+function formatRunTelemetryFooter(startedAtIso: string, startedPerfMs: number): {
+  completedAt: string;
+  totalElapsedMs: number;
+  peakRssMb: number;
+  line: string;
+} {
+  const completedAt = new Date().toISOString();
+  const totalElapsedMs = Number((performance.now() - startedPerfMs).toFixed(1));
+  const peakRssMb = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(1));
+  return {
+    completedAt,
+    totalElapsedMs,
+    peakRssMb,
+    line: `[${completedAt}] Completed in ${totalElapsedMs.toFixed(0)}ms (started ${startedAtIso}) · RSS ${peakRssMb} MB`,
+  };
+}
+
 export async function runCli(argv = process.argv.slice(2)): Promise<number> {
+  const startedAtIso = new Date().toISOString();
+  const startedPerfMs = performance.now();
   const args = parseCliArgs(argv);
 
   if (args.subcommand === 'help') {
@@ -278,143 +330,189 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     return 0;
   }
   if (args.subcommand === 'version') {
-    console.log('1.0.0');
+    console.log('1.0.1');
     return 0;
   }
 
-  if (args.subcommand === 'scan') {
-    const sessionReport = await scanRepoSessions({
-      repoPath: args.targetPath,
-      agents: args.agents,
-      sinceDays: args.sinceDays,
-      plan: args.plan,
-    });
-    if (args.json) {
-      console.log(JSON.stringify(sessionReport, null, 2));
-    } else {
-      printSessionSection(sessionReport);
-      console.log(`\n${BRAND_WATERMARK}`);
-    }
-    return 0;
-  }
+  const progress = createLiveProgress(
+    Boolean(process.stderr.isTTY) && !args.json && !args.ci,
+    startedPerfMs
+  );
 
-  if (args.subcommand === 'docs') {
-    const docsReport = await auditRepoDocs({
-      repoPath: args.targetPath,
-      strict: args.strict,
-    });
-    if (args.json) {
-      console.log(JSON.stringify(docsReport, null, 2));
-    } else {
-      printDocsSection(docsReport);
-      console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
-    }
-    return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
-  }
-
-  if (args.subcommand === 'diff') {
-    const diffReport = await runLexicalDiffHook(args.targetPath, args.baseRef);
-    const docsReport = await auditRepoDocs({ repoPath: args.targetPath, strict: args.strict });
-    if (args.json) {
-      console.log(JSON.stringify({ diff: diffReport, exposedSurface: docsReport.exposedSurface }, null, 2));
-    } else {
-      console.log(
-        `Diff (${diffReport.baseRef}...HEAD): ${diffReport.changedFilesCount} changed file(s), ${diffReport.touchedDocReferencedSymbols.length} doc-referenced symbol(s) touched (${diffReport.docsUpdatedInBranchCount} doc file(s) updated).`
-      );
-      if (diffReport.touchedDocReferencedSymbols.length > 0) {
-        console.log(`Touched symbols in docs: ${diffReport.touchedDocReferencedSymbols.join(', ')}`);
+  try {
+    if (args.subcommand === 'scan') {
+      const sessionReport = await scanRepoSessions({
+        repoPath: args.targetPath,
+        agents: args.agents,
+        sinceDays: args.sinceDays,
+        plan: args.plan,
+        onProgress: (msg) => progress.update(msg),
+      });
+      progress.clear();
+      const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
+      if (args.json) {
+        console.log(JSON.stringify(sessionReport, null, 2));
+      } else {
+        printSessionSection(sessionReport);
+        console.log(`\n${telemetry.line}\n${BRAND_WATERMARK}`);
       }
-      console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+      return 0;
     }
-    return 0;
-  }
 
-  if (args.subcommand === 'init-ci') {
-    const res = await runInitCi(args.targetPath);
-    if (args.json) {
-      console.log(JSON.stringify(res, null, 2));
-    } else {
-      console.log(`✓ Frozen ${res.frozenFindingsCount} baseline finding(s) -> ${res.baselinePath}`);
-      console.log(`✓ Created GitHub Actions PR gate workflow -> ${res.workflowPath}`);
-      console.log(`Next: add REPOROT_LICENSE_TOKEN in GitHub Secrets (${CANONICAL_SITE_URL}/portal) to unlock @reporot/pro L2 AST contract checks.`);
+    if (args.subcommand === 'docs') {
+      const docsReport = await auditRepoDocs({
+        repoPath: args.targetPath,
+        strict: args.strict,
+        onProgress: (msg) => progress.update(msg),
+      });
+      progress.clear();
+      const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
+      if (args.json) {
+        console.log(JSON.stringify(docsReport, null, 2));
+      } else {
+        printDocsSection(docsReport);
+        console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+        console.log(telemetry.line);
+      }
+      return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
     }
-    return 0;
-  }
 
-  if (args.subcommand === 'fix') {
-    const res = await runSafeFixes({ repoPath: args.targetPath, apply: args.apply });
-    if (args.json) {
-      console.log(JSON.stringify(res, null, 2));
-    } else {
-      console.log(
-        `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
-      );
+    if (args.subcommand === 'diff') {
+      progress.update('Running lexical git diff & contract surface check...');
+      const diffReport = await runLexicalDiffHook(args.targetPath, args.baseRef);
+      const docsReport = await auditRepoDocs({ repoPath: args.targetPath, strict: args.strict });
+      progress.clear();
+      const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
+      if (args.json) {
+        console.log(JSON.stringify({ diff: diffReport, exposedSurface: docsReport.exposedSurface }, null, 2));
+      } else {
+        console.log(
+          `Diff (${diffReport.baseRef}...HEAD): ${diffReport.changedFilesCount} changed file(s), ${diffReport.touchedDocReferencedSymbols.length} doc-referenced symbol(s) touched (${diffReport.docsUpdatedInBranchCount} doc file(s) updated).`
+        );
+        if (diffReport.touchedDocReferencedSymbols.length > 0) {
+          console.log(`Touched symbols in docs: ${diffReport.touchedDocReferencedSymbols.join(', ')}`);
+        }
+        console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+        console.log(telemetry.line);
+      }
+      return 0;
     }
-    return 0;
-  }
 
-  if (args.subcommand === 'card') {
+    if (args.subcommand === 'init-ci') {
+      progress.update('Freezing baseline & generating GitHub Actions PR gate workflow...');
+      const res = await runInitCi(args.targetPath);
+      progress.clear();
+      if (args.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(`✓ Frozen ${res.frozenFindingsCount} baseline finding(s) -> ${res.baselinePath}`);
+        console.log(`✓ Created GitHub Actions PR gate workflow -> ${res.workflowPath}`);
+        console.log(`Next: add REPOROT_LICENSE_TOKEN in GitHub Secrets (${CANONICAL_SITE_URL}/portal) to unlock @reporot/pro L2 AST contract checks.`);
+      }
+      return 0;
+    }
+
+    if (args.subcommand === 'fix') {
+      progress.update('Generating deterministic safe doc fixes...');
+      const res = await runSafeFixes({ repoPath: args.targetPath, apply: args.apply });
+      progress.clear();
+      if (args.json) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(
+          `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
+        );
+      }
+      return 0;
+    }
+
+    if (args.subcommand === 'card') {
+      const [sessionReport, docsReport] = await Promise.all([
+        scanRepoSessions({
+          repoPath: args.targetPath,
+          agents: args.agents,
+          sinceDays: args.sinceDays,
+          plan: args.plan,
+          onProgress: (msg) => progress.update(msg),
+        }),
+        auditRepoDocs({
+          repoPath: args.targetPath,
+          strict: args.strict,
+          onProgress: (msg) => progress.update(msg),
+        }),
+      ]);
+      progress.clear();
+      const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
+      const join = computeCausalWasteJoin({
+        findings: docsReport.findings,
+        failedToolExecutions: sessionReport.failedToolExecutions,
+      });
+      const svg = renderForensicsSvgCard({
+        repoRoot: docsReport.repoRoot,
+        sessionReport,
+        docsFindings: docsReport.findings,
+        causalJoin: join,
+        redact: args.redact,
+      });
+      const outAbs = path.resolve(args.outPath);
+      fs.writeFileSync(outAbs, svg, 'utf8');
+      console.log(`✓ Wrote forensics SVG card -> ${outAbs}`);
+      console.log(telemetry.line);
+      return 0;
+    }
+
+    // 'default' or 'all': Engine 1 + Engine 2 + Causal Waste Join + 4-line Exposed Contract Teaser
     const [sessionReport, docsReport] = await Promise.all([
       scanRepoSessions({
         repoPath: args.targetPath,
         agents: args.agents,
         sinceDays: args.sinceDays,
         plan: args.plan,
+        onProgress: (msg) => progress.update(msg),
       }),
-      auditRepoDocs({ repoPath: args.targetPath, strict: args.strict }),
+      auditRepoDocs({
+        repoPath: args.targetPath,
+        strict: args.strict,
+        onProgress: (msg) => progress.update(msg),
+      }),
     ]);
-    const join = computeCausalWasteJoin({
+    progress.clear();
+    const causalJoin = computeCausalWasteJoin({
       findings: docsReport.findings,
       failedToolExecutions: sessionReport.failedToolExecutions,
     });
-    const svg = renderForensicsSvgCard({
-      repoRoot: docsReport.repoRoot,
-      sessionReport,
-      docsFindings: docsReport.findings,
-      causalJoin: join,
-      redact: args.redact,
-    });
-    const outAbs = path.resolve(args.outPath);
-    fs.writeFileSync(outAbs, svg, 'utf8');
-    console.log(`✓ Wrote forensics SVG card -> ${outAbs}`);
-    return 0;
+    const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
+
+    if (args.json) {
+      console.log(
+        JSON.stringify(
+          {
+            meta: {
+              startedAt: startedAtIso,
+              completedAt: telemetry.completedAt,
+              totalElapsedMs: telemetry.totalElapsedMs,
+              peakRssMb: telemetry.peakRssMb,
+            },
+            session: sessionReport,
+            docs: docsReport,
+            causalJoin,
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      printSessionSection(sessionReport);
+      printDocsSection(docsReport);
+      printCausalSection(causalJoin);
+      console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+      console.log(telemetry.line);
+    }
+
+    return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
+  } finally {
+    progress.clear();
   }
-
-  // 'default' or 'all': Engine 1 + Engine 2 + Causal Waste Join + 4-line Exposed Contract Teaser
-  const [sessionReport, docsReport] = await Promise.all([
-    scanRepoSessions({
-      repoPath: args.targetPath,
-      agents: args.agents,
-      sinceDays: args.sinceDays,
-      plan: args.plan,
-    }),
-    auditRepoDocs({ repoPath: args.targetPath, strict: args.strict }),
-  ]);
-  const causalJoin = computeCausalWasteJoin({
-    findings: docsReport.findings,
-    failedToolExecutions: sessionReport.failedToolExecutions,
-  });
-
-  if (args.json) {
-    console.log(
-      JSON.stringify(
-        {
-          session: sessionReport,
-          docs: docsReport,
-          causalJoin,
-        },
-        null,
-        2
-      )
-    );
-  } else {
-    printSessionSection(sessionReport);
-    printDocsSection(docsReport);
-    printCausalSection(causalJoin);
-    console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
-  }
-
-  return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
 }
 
 // Execute when invoked as CLI entry point

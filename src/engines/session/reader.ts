@@ -82,8 +82,21 @@ export interface ScanReaderStats {
 const UNUSED_MODULE_MARKER = true;
 void UNUSED_MODULE_MARKER;
 
+const SKIPPED_SESSION_SUBDIRS = new Set([
+  'node_modules',
+  '.git',
+  'cache',
+  'file-history',
+  'plugins',
+  'antigravity',
+  'downloads',
+  'logs',
+  'statsig',
+  'shell-snapshots',
+]);
+
 /**
- * Recursively discover `.jsonl` files under a session root directory, skipping symlinks.
+ * Recursively discover `.jsonl` files under a session root directory, skipping symlinks and non-session bulk caches.
  */
 export async function discoverJsonlFiles(rootDir: string): Promise<string[]> {
   const results: string[] = [];
@@ -108,7 +121,9 @@ export async function discoverJsonlFiles(rootDir: string): Promise<string[]> {
       if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        stack.push(full);
+        if (!SKIPPED_SESSION_SUBDIRS.has(entry.name)) {
+          stack.push(full);
+        }
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
         results.push(full);
       }
@@ -579,6 +594,12 @@ export async function readRepoSessionsStreaming(params: {
   files: Array<{ agent: AgentKind; filePath: string }>;
   target: RepoAttributionTarget;
   sinceCutoffMs: number;
+  onProgress?: (info: {
+    probedFiles: number;
+    totalFiles: number;
+    matchedSessions: number;
+    bytesStreamed: number;
+  }) => void;
 }): Promise<{ sessions: MatchedSessionLog[]; stats: ScanReaderStats }> {
   const sessions: MatchedSessionLog[] = [];
   const sharedHeaderBuf = Buffer.allocUnsafe(HEADER_PROBE_BYTES);
@@ -592,7 +613,25 @@ export async function readRepoSessionsStreaming(params: {
     totalBytesStreamed: 0,
   };
 
+  let probedCount = 0;
+  let lastProgressTs = 0;
+  const emitProgress = (force = false) => {
+    if (!params.onProgress) return;
+    const now = performance.now();
+    if (force || now - lastProgressTs >= 100) {
+      lastProgressTs = now;
+      params.onProgress({
+        probedFiles: probedCount,
+        totalFiles: params.files.length,
+        matchedSessions: stats.matchedRepoSessions,
+        bytesStreamed: stats.totalBytesStreamed,
+      });
+    }
+  };
+
   for (const item of params.files) {
+    probedCount++;
+    emitProgress(false);
     let st: fs.Stats;
     try {
       st = await fs.promises.lstat(item.filePath);

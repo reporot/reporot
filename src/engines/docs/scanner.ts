@@ -103,6 +103,8 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
   const allDirsSet = new Set<string>(['', '.']);
   const safeFiles: SafeRepoFile[] = [];
   let skippedSymlinks = 0;
+  // Memoize intermediate directory symlink checks so large monorepos don't repeat O(F * Depth) lstatSync syscalls
+  const dirSafeCache = new Map<string, boolean>();
 
   for (const rawRel of candidateRelPaths) {
     const posixRel = toPosixRelPath(rawRel);
@@ -114,12 +116,17 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
     let accum = realRepoRoot;
     for (let i = 0; i < segments.length - 1; i++) {
       accum = path.join(accum, segments[i]);
-      try {
-        if (fs.lstatSync(accum).isSymbolicLink()) {
-          hasSymlinkAncestor = true;
-          break;
+      let dirSafe = dirSafeCache.get(accum);
+      if (dirSafe === undefined) {
+        try {
+          const st = fs.lstatSync(accum);
+          dirSafe = !st.isSymbolicLink() && st.isDirectory();
+        } catch {
+          dirSafe = false;
         }
-      } catch {
+        dirSafeCache.set(accum, dirSafe);
+      }
+      if (!dirSafe) {
         hasSymlinkAncestor = true;
         break;
       }
@@ -142,13 +149,9 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
     }
     if (!lst.isFile()) continue;
 
-    // Enforce strict realpath containment inside realRepoRoot
-    let realFile: string;
-    try {
-      realFile = fs.realpathSync.native(absFile);
-    } catch {
-      continue;
-    }
+    // Since realRepoRoot is canonical and every intermediate segment + leaf passed !isSymbolicLink(),
+    // absFile is guaranteed canonical; enforce strict prefix containment inside realRepoRoot.
+    const realFile = path.resolve(absFile);
     if (realFile !== realRepoRoot && !realFile.startsWith(rootPrefix)) {
       skippedSymlinks++;
       continue;

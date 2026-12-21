@@ -34,8 +34,18 @@ export interface ExposedContractSurface {
   docReferencedSymbolsCount: number;
 }
 
+export interface DocsTimingsMs {
+  inventoryMs: number;
+  docParseMs: number;
+  tombstoneMs: number;
+  rulesMs: number;
+  surfaceMs: number;
+  totalMs: number;
+}
+
 export interface DocsAuditReport {
   repoRoot: string;
+  safeFilesCount?: number;
   auditedDocsCount: number;
   auditedDocFiles: string[];
   findings: Finding[];
@@ -46,6 +56,7 @@ export interface DocsAuditReport {
   tombstoneSkippedShallow: boolean;
   tombstoneNote?: string;
   exposedSurface: ExposedContractSurface;
+  timingsMs?: DocsTimingsMs;
 }
 
 export interface AuditRepoDocsOptions {
@@ -53,6 +64,7 @@ export interface AuditRepoDocsOptions {
   strict?: boolean;
   respectBaseline?: boolean;
   baselineOverride?: BaselineFile | null;
+  onProgress?: (statusText: string) => void;
 }
 
 /**
@@ -199,18 +211,34 @@ export function loadRepoBaselineIfPresent(repoRoot: string): BaselineFile | null
  * Run Engine 2 ($0 Token Documentation & AI Harness Rot Audit) on a repository.
  */
 export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<DocsAuditReport> {
+  const t0 = performance.now();
+  options.onProgress?.('Engine 2: discovering repository file inventory...');
   const inventory = await discoverSafeRepoInventory(options.repoPath);
   const pkgScripts = loadRepoPackageScripts(inventory);
-  const tombstone: TombstoneIndex = await buildTombstoneIndex(inventory);
+  const tAfterInventory = performance.now();
 
+  options.onProgress?.(`Engine 2: parsing active Markdown & AI harness files (${inventory.safeFiles.length} repo files)...`);
   const parsedDocs: ParsedMarkdownDoc[] = [];
+  const docIdentifiers = new Set<string>();
+  const docIdentRe = /\b([A-Za-z_$][A-Za-z0-9_$]{5,})\b/g;
   for (const file of inventory.safeFiles) {
     if (!isActiveDocOrHarnessFile(file.relPath)) continue;
     const content = readSafeTextFile(file, inventory);
     if (content === null) continue;
     parsedDocs.push(parseMarkdownDocument(file.relPath, content));
+    docIdentRe.lastIndex = 0;
+    let im: RegExpExecArray | null;
+    while ((im = docIdentRe.exec(content)) !== null) {
+      docIdentifiers.add(im[1]);
+    }
   }
+  const tAfterDocParse = performance.now();
 
+  options.onProgress?.('Engine 2: scanning 200-commit git tombstone history...');
+  const tombstone: TombstoneIndex = await buildTombstoneIndex(inventory, docIdentifiers);
+  const tAfterTombstone = performance.now();
+
+  options.onProgress?.('Engine 2: evaluating D-01..D-11 harness & doc rules...');
   const rawFindings: RawFinding[] = [];
   for (const doc of parsedDocs) {
     const docFindings = auditSingleDocument({
@@ -251,11 +279,15 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
     allFindingsBeforeBaseline,
     baseline
   );
+  const tAfterRules = performance.now();
 
+  options.onProgress?.('Engine 2: measuring exposed contract surface...');
   const exposedSurface = measureExposedContractSurface(inventory, parsedDocs);
+  const tEnd = performance.now();
 
   return {
     repoRoot: inventory.realRepoRoot,
+    safeFilesCount: inventory.safeFiles.length,
     auditedDocsCount: parsedDocs.length,
     auditedDocFiles: parsedDocs.map((d) => d.relPath),
     findings: active,
@@ -266,5 +298,13 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
     tombstoneSkippedShallow: tombstone.skippedDueToShallowClone,
     tombstoneNote: tombstone.shallowNote,
     exposedSurface,
+    timingsMs: {
+      inventoryMs: Number((tAfterInventory - t0).toFixed(1)),
+      docParseMs: Number((tAfterDocParse - tAfterInventory).toFixed(1)),
+      tombstoneMs: Number((tAfterTombstone - tAfterDocParse).toFixed(1)),
+      rulesMs: Number((tAfterRules - tAfterTombstone).toFixed(1)),
+      surfaceMs: Number((tEnd - tAfterRules).toFixed(1)),
+      totalMs: Number((tEnd - t0).toFixed(1)),
+    },
   };
 }
