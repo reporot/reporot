@@ -23,8 +23,9 @@ npm run benchmark
 - `src/engines/docs/tombstone.ts` — 200-commit `--min-parents=1` tombstone symbol index with shallow-clone safeguard.
 - `src/engines/docs/rules.ts` — High-precision Default-ON rules (`D-01`, `D-02`, `D-05`, `D-07a`, `D-08a`, `D-09`, `D-10`, `D-11`).
 - `src/engines/join.ts` — `Causal Waste Join` intersecting failed session tool calls (`is_error === true`) with active doc rot findings.
+- `src/engines/prescriptions.ts` — Ranked `Actionable Quota Recovery Playbook` generator and state-aware 4-line PR contract teaser.
 - `src/card/svg.ts` — `escapeXml()` anti-XSS shareable forensics SVG card generator (`npx reporot · reporot.com`).
-- `src/fix/index.ts` — Non-destructive patch preview (`--dry-run`) and backed-up remediation (`--apply`).
+- `src/fix/index.ts` — Non-destructive patch preview (`--dry-run`), backed-up remediation (`--apply`), and prompt-injection-escaped `reporot-fixes/REPAIR_PROMPT.md` generator.
 - `src/init-ci.ts` — Generates `.github/workflows/reporot.yml` and freezes `.reporot-baseline.json`.
 - `src/cli.ts` — Zero-dependency ESM CLI entry point.
 
@@ -32,5 +33,5 @@ npm run benchmark
 
 1. Zero runtime third-party npm dependencies (`dependencies: {}`).
 2. All `git` invocations must use `execFile("git", [...], { timeout: 8000 })` — never shell interpolation.
-3. File scanners must reject every symbolic link via `fs.lstat` and verify `realpath` containment inside the repository root.
+3. File scanners and fix writers must reject every symbolic link via `fs.lstat` and verify `realpath` containment inside the repository root.
 4. `.mcp.json` inspection whitelists server keys and package identifiers only, never reading `env` or `headers`.

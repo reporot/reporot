@@ -181,6 +181,18 @@ export interface S01Breakdown {
   recommendSubagent1hTtl: boolean;
 }
 
+export interface S03DeadMcpServer {
+  serverKey: string;
+  estimatedSchemaTokens: number;
+}
+
+export interface S05TopDriver {
+  label: string;
+  count: number;
+  avgChars: number;
+  replayWeightTokens: number;
+}
+
 export interface S04ResidentBreakdown {
   alwaysResidentTokens: number;
   skillsMetadataOnlyTokens: number;
@@ -218,7 +230,9 @@ export interface SessionForensicsReport {
   s01Detail: S01Breakdown;
   s02MidSessionClaudeMdBusts: number;
   s03ToolSearchDiscountApplied: boolean;
+  s03DeadMcpServers?: S03DeadMcpServer[];
   s04Detail: S04ResidentBreakdown;
+  s05TopDrivers?: S05TopDriver[];
   failedToolExecutions: FailedToolExecution[];
   readerStats: ScanReaderStats;
   timingsMs?: SessionTimingsMs;
@@ -1216,8 +1230,9 @@ export function createSessionForensicsAccumulator(params: {
     }
 
     // Finalize S-05 top burn drivers (up to 3 privacy-safe tool labels)
+    let s05TopDrivers: S05TopDriver[] = [];
     if (rules['S-05'].occurrences > 0 && s05DriverStats.size > 0) {
-      const topDrivers = Array.from(s05DriverStats.entries())
+      s05TopDrivers = Array.from(s05DriverStats.entries())
         .sort((a, b) => {
           if (b[1].replayWeightTokens !== a[1].replayWeightTokens) {
             return b[1].replayWeightTokens - a[1].replayWeightTokens;
@@ -1225,12 +1240,18 @@ export function createSessionForensicsAccumulator(params: {
           return b[1].totalChars - a[1].totalChars;
         })
         .slice(0, 3)
-        .map(([label, st]) => {
-          const avgK = (st.totalChars / Math.max(1, st.count) / 1_000).toFixed(1);
-          return `${label} (${st.count}x, avg ${avgK}k chars)`;
-        });
-      if (topDrivers.length > 0) {
-        rules['S-05'].details.push(`Top replay sources: ${topDrivers.join(', ')}`);
+        .map(([label, st]) => ({
+          label,
+          count: st.count,
+          avgChars: Math.round(st.totalChars / Math.max(1, st.count)),
+          replayWeightTokens: st.replayWeightTokens,
+        }));
+      const topDriverLabels = s05TopDrivers.map((d) => {
+        const avgK = (d.avgChars / 1_000).toFixed(1);
+        return `${d.label} (${d.count}x, avg ${avgK}k chars)`;
+      });
+      if (topDriverLabels.length > 0) {
+        rules['S-05'].details.push(`Top replay sources: ${topDriverLabels.join(', ')}`);
       }
     }
 
@@ -1292,7 +1313,9 @@ export function createSessionForensicsAccumulator(params: {
       s01Detail,
       s02MidSessionClaudeMdBusts,
       s03ToolSearchDiscountApplied: anyToolSearchDetected,
+      s03DeadMcpServers: rules['S-03'].occurrences > 0 ? deadMcpServers : [],
       s04Detail,
+      s05TopDrivers,
       failedToolExecutions,
       readerStats,
     };

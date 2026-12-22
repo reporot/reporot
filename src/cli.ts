@@ -16,10 +16,16 @@ import {
   auditRepoDocs,
   isPrimaryHarnessFile,
   type DocsAuditReport,
-  type ExposedContractSurface,
 } from './engines/docs/index.js';
 import { computeCausalWasteJoin, type CausalWasteJoinReport } from './engines/join.js';
+import {
+  buildQuotaRecoveryPlaybook,
+  formatExposedContractTeaser,
+  formatQuotaRecoveryPlaybook,
+} from './engines/prescriptions.js';
 import { renderForensicsSvgCard } from './card/svg.js';
+
+export { formatExposedContractTeaser };
 import { runSafeFixes } from './fix/index.js';
 import { runInitCi } from './init-ci.js';
 import { runLexicalDiffHook } from './diff.js';
@@ -169,19 +175,6 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
     outPath,
     redact,
   };
-}
-
-/**
- * Render the exact 4-line Exposed Contract Surface Teaser at the end of CLI output (v3.2 Spec 2.1.5).
- */
-export function formatExposedContractTeaser(surface: ExposedContractSurface): string {
-  const envLabel = `${surface.envVarsCount} env ${surface.envVarsCount === 1 ? 'var' : 'vars'}`;
-  return [
-    `┌─ Exposed Contract Surface (Unguarded by L1 Existence Checks) ─────────`,
-    `│ Measured: ${surface.exportedSymbolsCount} exports (${surface.docReferencedSymbolsCount} in docs) · ${envLabel} · ${surface.cliFlagsAndRoutesCount} flags/routes · ${surface.typedSchemaFieldsCount} schema fields`,
-    `│ L1 checks dead files/scripts; @reporot/pro blocks breaking arity, env, route & schema PR drift.`,
-    `└─ Lock PR contracts offline: \`npx reporot init-ci\` · ${BRAND_WATERMARK}`,
-  ].join('\n');
 }
 
 function shouldFailCi(findings: Finding[], failOn?: 'high' | 'critical', ci?: boolean): boolean {
@@ -414,6 +407,11 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         console.log(JSON.stringify(sessionReport, null, 2));
       } else {
         printSessionSection(sessionReport);
+        const scanPlaybook = buildQuotaRecoveryPlaybook({ session: sessionReport });
+        const scanPlaybookText = formatQuotaRecoveryPlaybook(scanPlaybook);
+        if (scanPlaybookText) {
+          console.log(scanPlaybookText);
+        }
         console.log(`\n${telemetry.line}\n${BRAND_WATERMARK}`);
       }
       return 0;
@@ -431,7 +429,12 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         console.log(JSON.stringify(docsReport, null, 2));
       } else {
         printDocsSection(docsReport);
-        console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+        console.log(
+          '\n' +
+            formatExposedContractTeaser(docsReport.exposedSurface, {
+              docsFindingsCount: docsReport.findings.length,
+            })
+        );
         console.log(telemetry.line);
       }
       return shouldFailCi(docsReport.findings, args.failOn, args.ci) ? 1 : 0;
@@ -452,7 +455,12 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         if (diffReport.touchedDocReferencedSymbols.length > 0) {
           console.log(`Touched symbols in docs: ${diffReport.touchedDocReferencedSymbols.join(', ')}`);
         }
-        console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+        console.log(
+          '\n' +
+            formatExposedContractTeaser(docsReport.exposedSurface, {
+              docsFindingsCount: docsReport.findings.length,
+            })
+        );
         console.log(telemetry.line);
       }
       return 0;
@@ -482,6 +490,13 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         console.log(
           `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
         );
+        if (res.unfixableCount > 0 && res.repairPromptPath) {
+          console.log(
+            `Feed reporot-fixes/REPAIR_PROMPT.md to Claude Code / Codex / Cursor to clean remaining ${res.unfixableCount} ${
+              res.unfixableCount === 1 ? 'item' : 'items'
+            } in 30s.`
+          );
+        }
       }
       return 0;
     }
@@ -537,6 +552,11 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       findings: docsReport.findings,
       failedToolExecutions: sessionReport.failedToolExecutions,
     });
+    const playbook = buildQuotaRecoveryPlaybook({
+      session: sessionReport,
+      docs: docsReport,
+      causalJoin,
+    });
     const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
 
     if (args.json) {
@@ -552,6 +572,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
             session: sessionReport,
             docs: docsReport,
             causalJoin,
+            playbook,
           },
           null,
           2
@@ -561,7 +582,16 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       printSessionSection(sessionReport);
       printDocsSection(docsReport);
       printCausalSection(causalJoin);
-      console.log('\n' + formatExposedContractTeaser(docsReport.exposedSurface));
+      const playbookText = formatQuotaRecoveryPlaybook(playbook);
+      if (playbookText) {
+        console.log(playbookText);
+      }
+      console.log(
+        '\n' +
+          formatExposedContractTeaser(docsReport.exposedSurface, {
+            docsFindingsCount: docsReport.findings.length,
+          })
+      );
       console.log(telemetry.line);
     }
 

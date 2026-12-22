@@ -100,7 +100,14 @@ export function measureExposedContractSurface(
   }
 
   for (const file of inventory.safeFiles) {
-    if (/^(?:benchmark|tests?|__tests__|node_modules|dist|site)\//i.test(file.relPath)) continue;
+    if (
+      /^(?:benchmark|tests?|__tests__|node_modules|dist|site|reporot-fixes|vendor)\//i.test(
+        file.relPath
+      ) ||
+      file.relPath === '.reporot-baseline.json'
+    ) {
+      continue;
+    }
     if (file.relPath.endsWith('.md') || file.relPath.endsWith('.mdc')) continue;
 
     const ext = path.posix.extname(file.relPath).toLowerCase();
