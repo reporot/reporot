@@ -67,6 +67,7 @@
         <a href="#value-bridge">Why Pro</a>
         <a href="#tiers">Pricing</a>
         <a href="#quickstart">Quickstart</a>
+        <a href="#guides">Guides</a>
         <a href="#expense-memo">B2B Expense</a>
         <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a class="nav-cta" href="/portal">License Portal</a>
@@ -404,6 +405,46 @@ jobs:
 
         <div class="callout callout-ok" style="margin-top: 1.25rem;">
           <strong>Zero-friction CI hardening built in:</strong> <code>reporot/reporot-action@v1</code> automatically heals shallow <code>fetch-depth: 1</code> checkouts via merge-commit <code>HEAD^1..HEAD^2</code> fetch, verifies <code>EXPECTED_SHA256</code> on cached archives before unpacking, and gracefully degrades to <code>$GITHUB_STEP_SUMMARY</code> + inline annotations if <code>GITHUB_TOKEN</code> is read-only (<code>403</code>).
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="guides">
+      <div class="container">
+        <div class="section-header">
+          <h2>Engineering Deep Dives &amp; Failure-Mode Guides</h2>
+          <p class="section-sub">
+            Exact JSONL cache math, silent IDE rule traps, and deterministic CI patterns behind RepoRot&#39;s engines.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card step-card">
+            <span class="badge">Engine 1 · Quota Math</span>
+            <h3><a href="/guides/claude-code-5-minute-cache-cliff">The 5-Minute Ephemeral Cache Cliff &amp; &gt;12k Tool Output Replays</a></h3>
+            <p class="section-sub">
+              Why 5-hour and weekly quotas evaporate on older monorepos—and why switching one-shot subagents blindly to 1h cache TTL (<code>2.0x</code> write cost) can lose money.
+            </p>
+            <div class="step-cmd"><a href="/guides/claude-code-5-minute-cache-cliff">Read JSONL breakdown &rarr;</a></div>
+          </article>
+
+          <article class="card step-card">
+            <span class="badge">Engine 2 · Cursor Rules</span>
+            <h3><a href="/guides/cursor-rules-md-vs-mdc">Why Cursor Silently Ignores <code>.md</code> Files in <code>.cursor/rules/</code></a></h3>
+            <p class="section-sub">
+              Plain <code>.md</code> files and unclosed YAML frontmatter inside <code>.cursor/rules/</code> sit in Git doing nothing with zero warning—while fighting <code>CLAUDE.md</code> and <code>AGENTS.md</code>.
+            </p>
+            <div class="step-cmd"><a href="/guides/cursor-rules-md-vs-mdc">Read .mdc migration guide &rarr;</a></div>
+          </article>
+
+          <article class="card step-card">
+            <span class="badge">L2 CI · Team Contracts</span>
+            <h3><a href="/guides/prevent-stale-claude-md-agents-md">Stop <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> From Rotting in Team PRs</a></h3>
+            <p class="section-sub">
+              Why rule syncers just propagate dead paths faster and cloud LLM bots create comment fatigue—and how static 4-language signature/schema ratchets run in <code>&lt;80ms</code>.
+            </p>
+            <div class="step-cmd"><a href="/guides/prevent-stale-claude-md-agents-md">Read CI contract architecture &rarr;</a></div>
+          </article>
         </div>
       </div>
     </section>
