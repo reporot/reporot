@@ -63,11 +63,14 @@ function formatCompactSurfaceCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
-function buildS05PaginationAdvice(labels: string[]): string {
+function buildS05PaginationAdvice(labels: string[], pureIdeExtensionScan = false): string {
   const joined = labels.join(' ').toLowerCase();
+  const ruleTarget = pureIdeExtensionScan
+    ? '`.clinerules` / `.roo/rules` / `AGENTS.md`'
+    : '`CLAUDE.md`';
   const hints: string[] = [];
   if (/\bgit\s+(?:diff|log|show)\b/.test(joined)) {
-    hints.push('enforce `git diff --stat` / scoped pathspecs in `CLAUDE.md`');
+    hints.push(`enforce \`git diff --stat\` / scoped pathspecs in ${ruleTarget}`);
   }
   if (/\b(?:test|pytest|vitest|jest|cargo|go)\b/.test(joined)) {
     hints.push('pipe test suites through quiet/failure-only flags');
@@ -78,7 +81,10 @@ function buildS05PaginationAdvice(labels: string[]): string {
   if (hints.length === 0) {
     hints.push('cap verbose CLI/file dumps (`--stat` / `--max-lines` / bounded line reads)');
   }
-  return `Run \`/compact\` immediately after >12k-char tool outputs and ${hints.join(' + ')}.`;
+  const compactVerb = pureIdeExtensionScan
+    ? 'Condense context (or start a fresh task)'
+    : 'Run `/compact`';
+  return `${compactVerb} immediately after >12k-char tool outputs and ${hints.join(' + ')}.`;
 }
 
 /**
@@ -143,6 +149,10 @@ export function buildQuotaRecoveryPlaybook(params: {
   const rS04 = session.rules['S-04'];
   const rS05 = session.rules['S-05'];
   const rS06 = session.rules['S-06'];
+  const pureIdeExtensionScan =
+    session.claudeSessionsCount === 0 &&
+    session.codexSessionsCount === 0 &&
+    (session.clineSessionsCount ?? 0) + (session.rooSessionsCount ?? 0) > 0;
 
   const candidates: QuotaRecoveryPrescription[] = [];
 
@@ -164,7 +174,10 @@ export function buildQuotaRecoveryPlaybook(params: {
       ruleIds: ['S-05'],
       title: 'Compact & Paginate Giant Tool Outputs',
       recoverableUsd: roundCents(rS05.wastedApiEqUsd),
-      action: buildS05PaginationAdvice(topDrivers.map((d) => d.label)),
+      action: buildS05PaginationAdvice(
+        topDrivers.map((d) => d.label),
+        pureIdeExtensionScan
+      ),
       evidence: driverText,
     });
   }
@@ -178,17 +191,23 @@ export function buildQuotaRecoveryPlaybook(params: {
     const names =
       deadList.length > 0 ? deadList.map((d) => d.serverKey).join(', ') : 'unused .mcp.json servers';
     const perSessionTok = deadList.reduce((acc, d) => acc + d.estimatedSchemaTokens, 0);
-    const lazyHint = session.s03ToolSearchDiscountApplied
-      ? 'Remove 0-call server(s) from `.mcp.json` (`ENABLE_TOOL_SEARCH` is already active, so remaining tax is residual metadata).'
-      : `Remove [${names}] from \`.mcp.json\` (recovers 100%), or set \`ENABLE_TOOL_SEARCH=1\` to lazy-load schemas (~85% cut, ~\$${(rS03.wastedApiEqUsd * 0.85).toFixed(2)}).`;
+    const lazyHint = pureIdeExtensionScan
+      ? `Disable or remove unused [${names}] in Cline / Roo Code MCP settings or \`.mcp.json\` (recovers 100% of idle tool-schema tokens).`
+      : session.s03ToolSearchDiscountApplied
+        ? 'Remove 0-call server(s) from `.mcp.json` (`ENABLE_TOOL_SEARCH` is already active, so remaining tax is residual metadata).'
+        : `Remove [${names}] from \`.mcp.json\` (recovers 100%), or set \`ENABLE_TOOL_SEARCH=1\` to lazy-load schemas (~85% cut, ~\$${(rS03.wastedApiEqUsd * 0.85).toFixed(2)}).`;
 
+    const mcpCapableSessionsCount =
+      session.claudeSessionsCount +
+      (session.clineSessionsCount ?? 0) +
+      (session.rooSessionsCount ?? 0);
     candidates.push({
       id: 'RX-S03-MCP',
       ruleIds: ['S-03'],
       title: 'Unmount or Lazy-Load 0-Call MCP Servers',
       recoverableUsd: roundCents(rS03.wastedApiEqUsd),
       action: lazyHint,
-      evidence: `0 calls across ${session.claudeSessionsCount} Claude session(s): ${names}${
+      evidence: `0 calls across ${mcpCapableSessionsCount} session(s): ${names}${
         perSessionTok > 0 ? ` (~${perSessionTok.toLocaleString()} schema tok/session)` : ''
       }`,
     });
@@ -279,7 +298,11 @@ export function buildQuotaRecoveryPlaybook(params: {
       evidenceParts.push(`${s01d.subagent5mCliffCount} subagent 5m cliff(s)`);
     }
     if (s01d.overageApi5mCliffCount > 0) {
-      actionSteps.push('run `/compact` before >5m idle breaks on deep main sessions');
+      actionSteps.push(
+        pureIdeExtensionScan
+          ? 'condense context or finish subtasks before >5m idle pauses to avoid 5m prompt-cache expiry'
+          : 'run `/compact` before >5m idle breaks on deep main sessions'
+      );
       evidenceParts.push(`${s01d.overageApi5mCliffCount} main-session >5m cliff(s)`);
     }
     if (s01d.codexCacheBlackholeCount > 0) {
@@ -288,7 +311,9 @@ export function buildQuotaRecoveryPlaybook(params: {
     }
     if (rS02.wastedApiEqUsd >= 0.01) {
       actionSteps.push(
-        'never edit `CLAUDE.md` / `AGENTS.md` or toggle MCP tools mid-session (batch edits before `/clear`)'
+        pureIdeExtensionScan
+          ? 'never edit `.clinerules` / `.roo/rules` / `AGENTS.md` or toggle MCP servers mid-task (batch rule edits between tasks)'
+          : 'never edit `CLAUDE.md` / `AGENTS.md` or toggle MCP tools mid-session (batch edits before `/clear`)'
       );
       evidenceParts.push(
         session.s02MidSessionClaudeMdBusts > 0
@@ -389,8 +414,9 @@ export function buildQuotaRecoveryPlaybook(params: {
       ruleIds: ['S-06'],
       title: 'Break Error Spin Loops & Cap >40-Turn Sessions',
       recoverableUsd: roundCents(residualS06Usd),
-      action:
-        'Halt after 2 consecutive identical tool failures to inspect ground truth, and run `/compact` or `/clear` before sessions exceed 40 turns / 100k context tokens.',
+      action: pureIdeExtensionScan
+        ? 'Halt after 2 consecutive identical tool failures to inspect ground truth, and condense context or start a fresh task before exceeding 40 turns / 100k tokens.'
+        : 'Halt after 2 consecutive identical tool failures to inspect ground truth, and run `/compact` or `/clear` before sessions exceed 40 turns / 100k context tokens.',
       evidence: `${rS06.occurrences} spin-loop / deep-session drag turn(s)`,
     });
   }

@@ -93,7 +93,7 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
   }
 
   let positional: string | undefined;
-  let agents: AgentKind[] = ['claude', 'codex'];
+  let agents: AgentKind[] = ['claude', 'codex', 'cline', 'roo'];
   let sinceDays = 30;
   let plan = 'auto';
   let strict = false;
@@ -117,7 +117,9 @@ export function parseCliArgs(rawArgv: string[]): ParsedCliArgs {
       const parts = argv[idx + 1]
         .split(',')
         .map((s) => s.trim().toLowerCase())
-        .filter((s): s is AgentKind => s === 'claude' || s === 'codex');
+        .filter(
+          (s): s is AgentKind => s === 'claude' || s === 'codex' || s === 'cline' || s === 'roo'
+        );
       if (parts.length > 0) agents = parts;
       idx += 2;
     } else if (arg === '--since' && argv[idx + 1]) {
@@ -191,20 +193,25 @@ function printSessionSection(report: SessionForensicsReport): void {
   const winLabel = formatWindowLabel(report.sinceDays);
   console.log(`\n=== Engine 1: AI Coding Quota & Waste Forensics (${winLabel}) ===`);
   console.log(`Headline: ${report.headlineMetric}`);
-  console.log(
-    `Sessions matched: ${report.matchedSessionsCount} (Claude: ${report.claudeSessionsCount}, Codex: ${report.codexSessionsCount}, Turns: ${report.totalTurnsCount})`
-  );
+  const agentCounts = [
+    `Claude: ${report.claudeSessionsCount}`,
+    `Codex: ${report.codexSessionsCount}`,
+    ...(report.clineSessionsCount > 0 ? [`Cline: ${report.clineSessionsCount}`] : []),
+    ...(report.rooSessionsCount > 0 ? [`Roo: ${report.rooSessionsCount}`] : []),
+    `Turns: ${report.totalTurnsCount}`,
+  ].join(', ');
+  console.log(`Sessions matched: ${report.matchedSessionsCount} (${agentCounts})`);
   if (report.matchedSessionsCount === 0) {
     const probed = report.readerStats.totalFilesDiscovered;
     console.log(
-      `No matching Claude Code or Codex sessions found for this repo in the last ${winLabel} (probed ${probed} local log${probed === 1 ? '' : 's'}; Engine 2 static audit runs below).`
+      `No matching Claude Code or Codex sessions found for this repo in the last ${winLabel} (also checked Cline/Roo Code; probed ${probed} local log${probed === 1 ? '' : 's'}; Engine 2 static audit runs below).`
     );
     if (typeof (zlib as { createZstdDecompress?: unknown }).createZstdDecompress !== 'function') {
       console.log(
         `  * Tip: Run on Node.js >= 22.15 to unlock built-in streaming of ~/.codex/archived_sessions/*.jsonl.zst archives.`
       );
     }
-  } else if (report.claudeSessionsCount === 0 && report.codexSessionsCount > 0) {
+  } else if (report.claudeSessionsCount === 0 && report.matchedSessionsCount > 0) {
     console.log(`Quota Reference: ${report.claudeQuotaReferenceText}`);
   } else {
     console.log(`Claude Reference: ${report.claudeQuotaReferenceText}`);
@@ -329,7 +336,7 @@ function printHelp(): void {
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
-  npx reporot scan [--agent claude,codex] [--since 30d] [--plan auto|pro|max|ultra|api]
+  npx reporot scan [--agent claude,codex,cline,roo] [--since 30d] [--plan auto|pro|max|ultra|api]
   npx reporot docs [path] [--strict]     Run $0-token Harness & Docs Rot Audit (D-01..D-11)
   npx reporot diff [base=origin/main]    Check doc-referenced symbols touched in branch diff
   npx reporot init-ci [path]             Generate GitHub workflow YAML + freeze .reporot-baseline.json

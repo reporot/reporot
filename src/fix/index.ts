@@ -6,6 +6,8 @@ import {
   discoverSafeRepoInventory,
   getAllowedScriptsForDoc,
   isActiveDocOrHarnessFile,
+  isAlwaysResidentHarnessDoc,
+  isRootScopeHarnessDoc,
   loadRepoPackageScripts,
   parseMarkdownDocument,
   readSafeTextFile,
@@ -253,7 +255,12 @@ export function classifyFixableFindings(params: {
   >();
 
   for (const f of params.findings) {
-    if (f.ruleId === 'D-10' && f.file.startsWith('.cursor/rules/') && f.file.endsWith('.md')) {
+    if (
+      f.ruleId === 'D-10' &&
+      f.file.startsWith('.cursor/rules/') &&
+      f.file.endsWith('.md') &&
+      path.posix.basename(f.file).toLowerCase() !== 'readme.md'
+    ) {
       const srcAbs = verifyExistingRepoFileContained(realRepoRoot, f.file);
       if (srcAbs) {
         handledFingerprints.add(f.fingerprint);
@@ -356,21 +363,11 @@ interface HarnessDirectiveLocations {
 
 function extractHarnessDirectiveLocations(docs: ParsedMarkdownDoc[]): HarnessDirectiveLocations[] {
   const out: HarnessDirectiveLocations[] = [];
+  const allDocPaths = docs.map((d) => d.relPath);
   for (const doc of docs) {
-    const base = path.posix.basename(doc.relPath);
-    const isRootScope =
-      !doc.relPath.includes('/') ||
-      doc.relPath.startsWith('.cursor/rules/') ||
-      doc.relPath === '.github/copilot-instructions.md';
-    const isHarness =
-      doc.relPath === 'CLAUDE.md' ||
-      doc.relPath === 'AGENTS.md' ||
-      doc.relPath === '.github/copilot-instructions.md' ||
-      doc.relPath === '.cursorrules' ||
-      (doc.relPath.startsWith('.cursor/rules/') && doc.relPath.endsWith('.mdc')) ||
-      base === 'CLAUDE.md' ||
-      base === 'AGENTS.md';
-    if (!isRootScope || !isHarness) continue;
+    if (!isRootScopeHarnessDoc(doc.relPath) || !isAlwaysResidentHarnessDoc(doc, allDocPaths)) {
+      continue;
+    }
 
     const item: HarnessDirectiveLocations = { file: doc.relPath, forbiddenPms: [] };
     const seenForbidden = new Set<string>();
@@ -553,7 +550,28 @@ function describeFindingGroundTruth(params: {
   }
 
   if (f.ruleId === 'D-10') {
-    return 'YAML frontmatter opens with `---` on line 1 without a closing `---` delimiter, causing Cursor to skip this `.mdc` rule. Add a closing `---` line after frontmatter fields.';
+    if (f.entity.startsWith('windsurf-12k-truncation:')) {
+      return 'Windsurf Cascade silently drops all text past 12,000 characters per rule file. Split this file into smaller `.windsurf/rules/*.md` modules (<12,000 characters each) using `trigger: glob` or `trigger: model_decision`.';
+    }
+    if (f.entity.startsWith('windsurf-missing-globs:')) {
+      return 'Windsurf rule sets `trigger: glob` without a non-empty `globs` pattern; add `globs: "..."` or switch `trigger` to `model_decision`.';
+    }
+    if (f.entity.startsWith('windsurf-missing-description:')) {
+      return 'Windsurf rule sets `trigger: model_decision` without a `description`; add a non-empty `description` field to the YAML frontmatter.';
+    }
+    if (f.entity.startsWith('cline-empty-paths:')) {
+      return 'Cline rule specifies an empty `paths: []` list without `disabled: true`, so it never activates; add valid glob paths, remove `paths:` for always-on loading, or set `disabled: true`.';
+    }
+    if (f.entity.startsWith('roo-shadowed-')) {
+      return 'Roo Code directory rules (`.roo/rules*/`) strictly shadow single-file `.roorules*` files; merge needed instructions into `.roo/rules*/*.md` and delete the shadowed single file.';
+    }
+    if (f.entity.startsWith('copilot-instructions-ext:')) {
+      return 'GitHub Copilot ignores `.github/instructions/*.md` files lacking the `.instructions.md` suffix; rename to `*.instructions.md` and include `applyTo` frontmatter.';
+    }
+    if (f.entity.startsWith('copilot-missing-applyto:')) {
+      return 'GitHub Copilot `.instructions.md` requires a non-empty `applyTo` YAML frontmatter glob (e.g. `applyTo: "**"`) to auto-attach.';
+    }
+    return 'YAML frontmatter opens with `---` on line 1 without a closing `---` delimiter, preventing rule activation. Add a closing `---` line after frontmatter fields.';
   }
 
   if (f.ruleId === 'D-09') {
@@ -678,7 +696,12 @@ export async function runSafeFixes(params: {
   >();
 
   for (const f of report.findings) {
-    if (f.ruleId === 'D-10' && f.file.startsWith('.cursor/rules/') && f.file.endsWith('.md')) {
+    if (
+      f.ruleId === 'D-10' &&
+      f.file.startsWith('.cursor/rules/') &&
+      f.file.endsWith('.md') &&
+      path.posix.basename(f.file).toLowerCase() !== 'readme.md'
+    ) {
       const srcAbs = verifyExistingRepoFileContained(realRepoRoot, f.file);
       if (!srcAbs) continue;
 

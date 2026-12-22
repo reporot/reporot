@@ -7,7 +7,11 @@ import {
   type Severity,
 } from '../../protocol/index.js';
 import {
+  getYamlScalarField,
+  getYamlStringOrListField,
+  isAlwaysResidentHarnessDoc,
   isPrimaryHarnessFile,
+  isRootScopeHarnessDoc,
   readSafeTextFile,
   type ParsedMarkdownDoc,
   type RepoInventory,
@@ -174,7 +178,7 @@ const KNOWN_FILE_EXT_RE =
   /\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|json|yaml|yml|toml|sh|sql|prisma|md|mdc|html|css|graphql|gql)$/i;
 
 const STANDARD_REPO_PREFIX_RE =
-  /^(?:\.\.?\/|(?:src|lib|pkg|packages|apps|services|scripts|docs|specs|cmd|internal|api|server|client|web|db|prisma|migrations|config|\.github|\.cursor|\.claude)\/)/;
+  /^(?:\.\.?\/|(?:src|lib|pkg|packages|apps|services|scripts|docs|specs|cmd|internal|api|server|client|web|db|prisma|migrations|config|\.github|\.cursor|\.claude|\.windsurf|\.clinerules|\.cline|\.roo|\.junie)\/)/;
 
 export interface PackageScriptsMap {
   /** dirRelPath ("" for root) -> Set of script names */
@@ -614,8 +618,15 @@ export function auditSingleDocument(params: {
     });
   };
 
-  // --- Rule D-10: .cursor/rules/*.md silent dead rule extension trap & malformed .mdc ---
-  if (doc.relPath.startsWith('.cursor/rules/') && doc.relPath.endsWith('.md')) {
+  // --- Rule D-10: AI Rule Extension, Frontmatter, Truncation & Shadowing Traps ---
+  const docBaseLower = path.posix.basename(doc.relPath).toLowerCase();
+  const hasOpeningFrontmatter = doc.rawLines[0]?.trim() === '---';
+
+  if (
+    doc.relPath.startsWith('.cursor/rules/') &&
+    doc.relPath.endsWith('.md') &&
+    docBaseLower !== 'readme.md'
+  ) {
     pushFinding(
       'D-10',
       'high',
@@ -643,11 +654,216 @@ export function auditSingleDocument(params: {
     }
   }
 
+  // Windsurf (.windsurfrules & .windsurf/rules/*.md): 12,000-character per-file silent truncation (LF-normalized for cross-OS CI determinism) & trigger frontmatter traps
+  if (
+    doc.relPath === '.windsurfrules' ||
+    (doc.relPath.startsWith('.windsurf/rules/') &&
+      doc.relPath.endsWith('.md') &&
+      docBaseLower !== 'readme.md')
+  ) {
+    const normalizedCharLen = doc.rawText.replace(/\r\n/g, '\n').length;
+    if (normalizedCharLen > 12_000) {
+      const droppedChars = normalizedCharLen - 12_000;
+      pushFinding(
+        'D-10',
+        'high',
+        1,
+        'root',
+        `windsurf-12k-truncation:${doc.relPath}`,
+        'Silent Windsurf Rule Truncation (>12,000 chars)',
+        `Windsurf Cascade truncates individual rule files at 12,000 characters; '${doc.relPath}' (${normalizedCharLen.toLocaleString()} chars) silently drops its trailing ${droppedChars.toLocaleString()} character(s).`,
+        `Split '${doc.relPath}' into modular '.windsurf/rules/*.md' files (<12,000 chars each) scoped via 'trigger: glob' or 'trigger: model_decision'.`,
+        false
+      );
+    }
+    if (doc.relPath.startsWith('.windsurf/rules/')) {
+      if (doc.hasUnclosedFrontmatter) {
+        pushFinding(
+          'D-10',
+          'high',
+          1,
+          'root',
+          `windsurf-frontmatter:${doc.relPath}`,
+          'Malformed Windsurf Rule YAML Frontmatter',
+          `Unclosed YAML frontmatter '---' in '${doc.relPath}' prevents Windsurf trigger parsing.`,
+          `Close the YAML frontmatter block with '---'.`,
+          false
+        );
+      } else if (hasOpeningFrontmatter) {
+        const fm = doc.frontmatterText;
+        const trigger = (getYamlScalarField(fm, 'trigger') ?? '').toLowerCase();
+        if (trigger === 'glob') {
+          const globsField = getYamlStringOrListField(fm, 'globs');
+          if (!globsField.present || globsField.values.length === 0) {
+            pushFinding(
+              'D-10',
+              'high',
+              1,
+              'root',
+              `windsurf-missing-globs:${doc.relPath}`,
+              'Silent Dead Windsurf Rule (trigger: glob without globs)',
+              `'${doc.relPath}' sets 'trigger: glob' without a non-empty 'globs' pattern, so Cascade will never auto-attach it.`,
+              `Add a non-empty 'globs' field (e.g. 'globs: "src/**/*.ts"') or change 'trigger' to 'model_decision'.`,
+              false
+            );
+          }
+        } else if (trigger === 'model_decision') {
+          const desc = getYamlScalarField(fm, 'description');
+          if (!desc) {
+            pushFinding(
+              'D-10',
+              'high',
+              1,
+              'root',
+              `windsurf-missing-description:${doc.relPath}`,
+              'Silent Dead Windsurf Rule (trigger: model_decision without description)',
+              `'${doc.relPath}' sets 'trigger: model_decision' without a non-empty 'description', leaving Cascade zero metadata to select this rule.`,
+              `Add a concise 'description' field to the YAML frontmatter in '${doc.relPath}'.`,
+              false
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // Cline (.clinerules/*.md & .cline/rules/*.md): unclosed frontmatter & empty paths dead rule trap
+  if (
+    /^\.(?:clinerules|cline\/rules)\/.+\.(?:md|markdown|txt)$/i.test(doc.relPath) &&
+    !/^\.(?:clinerules|cline)\/workflows\//i.test(doc.relPath) &&
+    docBaseLower !== 'readme.md'
+  ) {
+    if (doc.hasUnclosedFrontmatter) {
+      pushFinding(
+        'D-10',
+        'high',
+        1,
+        'root',
+        `cline-frontmatter:${doc.relPath}`,
+        'Malformed Cline Rule YAML Frontmatter',
+        `Unclosed YAML frontmatter '---' in '${doc.relPath}' breaks Cline path-scoping parsing.`,
+        `Close the YAML frontmatter block with '---'.`,
+        false
+      );
+    } else if (hasOpeningFrontmatter) {
+      const fm = doc.frontmatterText;
+      const isDisabled = getYamlScalarField(fm, 'disabled')?.toLowerCase() === 'true';
+      const pathsField = getYamlStringOrListField(fm, 'paths');
+      if (!isDisabled && pathsField.present && pathsField.values.length === 0) {
+        pushFinding(
+          'D-10',
+          'high',
+          1,
+          'root',
+          `cline-empty-paths:${doc.relPath}`,
+          'Silent Dead Cline Rule (Empty paths: [])',
+          `'${doc.relPath}' defines an empty 'paths' filter without 'disabled: true', so Cline will never activate it.`,
+          `Provide at least one glob under 'paths:', remove 'paths:' for always-on loading, or set 'disabled: true'.`,
+          false
+        );
+      }
+    }
+  }
+
+  // Roo Code (.roorules & .roorules-<mode>): silent directory-precedence shadowing trap
+  if (doc.relPath === '.roorules') {
+    const hasDirRules = Array.from(params.inventory.allFilesSet).some((p) =>
+      /^\.roo\/rules\/.+\.(?:md|markdown|txt)$/i.test(p)
+    );
+    if (hasDirRules) {
+      pushFinding(
+        'D-10',
+        'high',
+        1,
+        'root',
+        `roo-shadowed-roorules:${doc.relPath}`,
+        'Silently Shadowed .roorules File',
+        `Roo Code completely ignores root '.roorules' when '.roo/rules/' contains rule files. Instructions in '.roorules' are dead.`,
+        `Merge any needed instructions into '.roo/rules/*.md' and remove '.roorules'.`,
+        false
+      );
+    }
+  } else if (/^\.roorules-[A-Za-z0-9_-]+$/.test(doc.relPath)) {
+    const modeSlug = doc.relPath.slice('.roorules-'.length);
+    const prefix = `.roo/rules-${modeSlug}/`;
+    const hasModeDirRules = Array.from(params.inventory.allFilesSet).some(
+      (p) => p.startsWith(prefix) && /\.(?:md|markdown|txt)$/i.test(p)
+    );
+    if (hasModeDirRules) {
+      pushFinding(
+        'D-10',
+        'high',
+        1,
+        'root',
+        `roo-shadowed-mode:${doc.relPath}`,
+        `Silently Shadowed ${doc.relPath} File`,
+        `Roo Code ignores '${doc.relPath}' because '${prefix}' contains active rule files.`,
+        `Move remaining instructions into '${prefix}*.md' and delete '${doc.relPath}'.`,
+        false
+      );
+    }
+  }
+
+  // GitHub Copilot (.github/instructions/*): silent wrong suffix (.md instead of .instructions.md) & missing applyTo
+  if (
+    doc.relPath.startsWith('.github/instructions/') &&
+    doc.relPath.endsWith('.md') &&
+    docBaseLower !== 'readme.md'
+  ) {
+    if (!doc.relPath.endsWith('.instructions.md')) {
+      pushFinding(
+        'D-10',
+        'high',
+        1,
+        'root',
+        `copilot-instructions-ext:${doc.relPath}`,
+        'Silent Dead Copilot Instruction File (Missing .instructions.md)',
+        `GitHub Copilot silently ignores '${doc.relPath}' inside '.github/instructions/' because it does not end with '.instructions.md'.`,
+        `Rename '${doc.relPath}' to '${doc.relPath.slice(0, -3)}.instructions.md' with an 'applyTo' YAML frontmatter field.`,
+        false
+      );
+    } else if (doc.hasUnclosedFrontmatter) {
+      pushFinding(
+        'D-10',
+        'high',
+        1,
+        'root',
+        `copilot-frontmatter:${doc.relPath}`,
+        'Malformed Copilot .instructions.md Frontmatter',
+        `Unclosed YAML frontmatter '---' in '${doc.relPath}' prevents GitHub Copilot from loading this instruction file.`,
+        `Close the YAML frontmatter block with '---'.`,
+        false
+      );
+    } else {
+      const applyField = hasOpeningFrontmatter
+        ? getYamlStringOrListField(doc.frontmatterText, 'applyTo')
+        : { present: false, values: [] };
+      if (!applyField.present || applyField.values.length === 0) {
+        pushFinding(
+          'D-10',
+          'high',
+          1,
+          'root',
+          `copilot-missing-applyto:${doc.relPath}`,
+          'Silent Dead Copilot Instruction File (Missing applyTo)',
+          `'${doc.relPath}' lacks a non-empty 'applyTo' YAML frontmatter glob, so GitHub Copilot never auto-attaches it.`,
+          `Add YAML frontmatter with 'applyTo: "**"' (or path globs) at the top of '${doc.relPath}'.`,
+          false
+        );
+      }
+    }
+  }
+
   // --- Rule D-09: Oversized Resident Harness Bloat without Code-Truth Guardrail ---
+  const alwaysResidentHarness =
+    primaryHarness && isAlwaysResidentHarnessDoc(doc, params.inventory.allFilesSet);
   const byteSize = Buffer.byteLength(doc.rawText, 'utf8');
   const bloatByteLimit = params.strictMode ? 10_000 : 18_000;
   const bloatLineLimit = params.strictMode ? 250 : 450;
-  if (primaryHarness && (byteSize > bloatByteLimit || doc.rawLines.length > bloatLineLimit)) {
+  if (
+    alwaysResidentHarness &&
+    (byteSize > bloatByteLimit || doc.rawLines.length > bloatLineLimit)
+  ) {
     const hasCodeTruthGuardrail =
       /\b(?:code is (?:the )?(?:single )?source of truth|source code takes precedence|verify against actual code)\b/i.test(
         doc.rawText
@@ -1022,40 +1238,29 @@ function extractAgentDirectiveProfile(doc: ParsedMarkdownDoc): ExtractedAgentMan
 }
 
 /**
- * Rule D-11: Cross-Agent Harness Split / Contradiction Detection across
- * `CLAUDE.md`, `AGENTS.md`, `.cursor/rules/*.mdc`, and `.github/copilot-instructions.md`.
+ * Rule D-11: Cross-Agent Harness Split / Contradiction Detection across active workspace-wide
+ * `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursor*`, `.windsurf*`, `.cline*`, `.roo*`, `.github/*`, and `.junie/*`.
+ * Excludes disabled, shadowed, and narrowly path-scoped rules so monorepo subfolder rules don't false-positive.
  */
 export function detectCrossAgentHarnessConflicts(docs: ParsedMarkdownDoc[]): RawFinding[] {
-  const harnessDocs = docs.filter((d) => {
-    const base = path.posix.basename(d.relPath);
-    return (
-      d.relPath === 'CLAUDE.md' ||
-      d.relPath === 'AGENTS.md' ||
-      d.relPath === '.github/copilot-instructions.md' ||
-      d.relPath === '.cursorrules' ||
-      (d.relPath.startsWith('.cursor/rules/') && d.relPath.endsWith('.mdc')) ||
-      (base === 'CLAUDE.md' || base === 'AGENTS.md')
-    );
-  });
-
-  if (harnessDocs.length < 2) return [];
-
-  // Only compare files within the same directory scope (or root + .cursor/rules + .github)
-  const rootScopeDocs = harnessDocs.filter(
-    (d) =>
-      !d.relPath.includes('/') ||
-      d.relPath.startsWith('.cursor/rules/') ||
-      d.relPath === '.github/copilot-instructions.md'
+  const allDocPaths = docs.map((d) => d.relPath);
+  const rootScopeDocs = docs.filter(
+    (d) => isRootScopeHarnessDoc(d.relPath) && isAlwaysResidentHarnessDoc(d, allDocPaths)
   );
   if (rootScopeDocs.length < 2) return [];
 
-  // Canonical priority order so cross-agent conflicts anchor deterministically on CLAUDE.md -> AGENTS.md -> .cursor -> .github
+  // Canonical priority order so cross-agent conflicts anchor deterministically on CLAUDE.md -> AGENTS.md -> GEMINI.md -> .cursor -> .windsurf -> .cline -> .roo -> .github -> .junie
   const harnessPriority = (rel: string): number => {
     if (rel === 'CLAUDE.md') return 0;
     if (rel === 'AGENTS.md') return 1;
-    if (rel.startsWith('.cursor')) return 2;
-    if (rel === '.github/copilot-instructions.md') return 3;
-    return 4;
+    if (rel === 'GEMINI.md') return 2;
+    if (rel.startsWith('.cursor')) return 3;
+    if (rel.startsWith('.windsurf')) return 4;
+    if (rel.startsWith('.cline')) return 5;
+    if (rel.startsWith('.roo')) return 6;
+    if (rel.startsWith('.github/')) return 7;
+    if (rel.startsWith('.junie/')) return 8;
+    return 9;
   };
   rootScopeDocs.sort((a, b) => {
     const pa = harnessPriority(a.relPath);

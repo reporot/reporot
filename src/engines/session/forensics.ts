@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ConfidenceMode, SessionRuleId } from '../../protocol/index.js';
 import {
+  extractClosedFrontmatterText,
+  getYamlScalarField,
+  getYamlStringOrListField,
+} from '../docs/scanner.js';
+import {
   discoverJsonlFiles,
   mergeDuplicateMessageEvent,
   readRepoSessionsStreaming,
@@ -11,6 +16,10 @@ import {
   type NormalizedTurnUsage,
   type ScanReaderStats,
 } from './reader.js';
+import {
+  getIdeAgentStorageRoots,
+  readIdeAgentTasksStreaming,
+} from './cline-roo.js';
 import {
   getClaudeConfigDir,
   getCodexHomeDir,
@@ -81,7 +90,13 @@ function getPricingForModel(model: string | undefined, agent: AgentKind): ModelP
   const m = (model ?? '').toLowerCase();
   if (m.includes('opus')) return PRICING_TABLE.opus;
   if (m.includes('haiku')) return PRICING_TABLE.haiku;
-  if (m.includes('gpt-') || m.includes('codex') || m.includes('o3') || m.includes('o4')) {
+  if (
+    m.includes('gpt-') ||
+    m.includes('codex') ||
+    m.includes('o1') ||
+    m.includes('o3') ||
+    m.includes('o4')
+  ) {
     return PRICING_TABLE.codex;
   }
   return PRICING_TABLE.sonnet;
@@ -220,6 +235,8 @@ export interface SessionForensicsReport {
   matchedSessionsCount: number;
   claudeSessionsCount: number;
   codexSessionsCount: number;
+  clineSessionsCount: number;
+  rooSessionsCount: number;
   totalTurnsCount: number;
   totalComputeApiEqUsd: number;
   preventableWasteApiEqUsd: number;
@@ -250,6 +267,8 @@ export interface ScanSessionsOptions {
   plan?: BillingPlanInput | string;
   claudeConfigDir?: string;
   codexHomeDir?: string;
+  clineStorageDir?: string;
+  rooStorageDir?: string;
   /** Optional explicit JSONL paths or directories for isolated unit testing */
   extraSessionDirs?: Array<{ agent: AgentKind; dir: string }>;
   enableToolSearchEnv?: boolean;
@@ -336,8 +355,8 @@ export function inspectRepoMcpServersSafe(
 }
 
 /**
- * Measure S-04 Resident Context Tax distinguishing `alwaysApply: true` full-body rules
- * from `.claude/skills` / on-demand `.mdc` frontmatter-only metadata.
+ * Measure S-04 Resident Context Tax distinguishing `alwaysApply: true` / always-on full-body rules
+ * from `.claude/skills`, path-scoped `.mdc` / `.windsurf` / `.clinerules` / `.instructions.md` frontmatter metadata.
  */
 export function measureResidentHarnessContext(repoRoot: string): S04ResidentBreakdown {
   const files: S04ResidentBreakdown['files'] = [];
@@ -347,68 +366,254 @@ export function measureResidentHarnessContext(repoRoot: string): S04ResidentBrea
   const readSafeNoSymlink = (rel: string): string | null =>
     readRepoFileContainedNoSymlink(repoRoot, rel, 1_048_576);
 
-  for (const rootDoc of ['CLAUDE.md', 'AGENTS.md', '.github/copilot-instructions.md']) {
-    const content = readSafeNoSymlink(rootDoc);
-    if (content !== null) {
-      const tokens = Math.ceil(Buffer.byteLength(content, 'utf8') / 4);
-      alwaysResidentTokens += tokens;
-      files.push({ file: rootDoc, mode: 'full-always-apply', tokens });
-    }
+  const addFullResident = (rel: string, content: string) => {
+    const tokens = Math.ceil(Buffer.byteLength(content, 'utf8') / 4);
+    alwaysResidentTokens += tokens;
+    files.push({ file: rel, mode: 'full-always-apply', tokens });
+  };
+
+  const addMetadataOnly = (rel: string, fmOrFallback: string) => {
+    const metaTokens = Math.max(15, Math.ceil(Buffer.byteLength(fmOrFallback, 'utf8') / 4));
+    skillsMetadataOnlyTokens += metaTokens;
+    files.push({ file: rel, mode: 'frontmatter-metadata-only', tokens: metaTokens });
+  };
+
+  let realRoot: string | null = null;
+  try {
+    realRoot = fs.realpathSync.native(repoRoot);
+  } catch {
+    realRoot = null;
   }
 
-  // .cursor/rules/*.mdc (verify .cursor and .cursor/rules are real directories, never symlinks)
-  try {
-    const realRoot = fs.realpathSync.native(repoRoot);
-    const dotCursor = path.join(realRoot, '.cursor');
-    const cursorRulesDir = path.join(dotCursor, 'rules');
-    if (
-      !fs.lstatSync(dotCursor).isSymbolicLink() &&
-      !fs.lstatSync(cursorRulesDir).isSymbolicLink() &&
-      fs.lstatSync(cursorRulesDir).isDirectory()
-    ) {
-      for (const entry of fs.readdirSync(cursorRulesDir, { withFileTypes: true })) {
-        if (entry.isSymbolicLink() || !entry.isFile() || !entry.name.endsWith('.mdc')) continue;
-        const rel = `.cursor/rules/${entry.name}`;
-        const content = readSafeNoSymlink(rel);
-        if (!content) continue;
-        const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
-        const fmText = fmMatch ? fmMatch[1] : '';
-        const alwaysApply = /^\s*alwaysApply\s*:\s*true\b/m.test(fmText);
-        if (alwaysApply) {
-          const tokens = Math.ceil(Buffer.byteLength(content, 'utf8') / 4);
-          alwaysResidentTokens += tokens;
-          files.push({ file: rel, mode: 'full-always-apply', tokens });
-        } else {
-          const metaTokens = Math.max(15, Math.ceil(Buffer.byteLength(fmText || entry.name, 'utf8') / 4));
-          skillsMetadataOnlyTokens += metaTokens;
-          files.push({ file: rel, mode: 'frontmatter-metadata-only', tokens: metaTokens });
+  const listContainedFilesRecursive = (
+    relDir: string,
+    extRe: RegExp,
+    skipSubdirNames: Set<string> = new Set(),
+    maxFiles = 200
+  ): string[] => {
+    if (!realRoot) return [];
+    const parts = relDir.split('/').filter(Boolean);
+    let cur = realRoot;
+    for (const part of parts) {
+      cur = path.join(cur, part);
+      try {
+        const st = fs.lstatSync(cur);
+        if (st.isSymbolicLink() || !st.isDirectory()) return [];
+      } catch {
+        return [];
+      }
+    }
+    const found: string[] = [];
+    const stack = [relDir];
+    while (stack.length > 0 && found.length < maxFiles) {
+      const dirRel = stack.pop()!;
+      const dirAbs = path.join(realRoot, ...dirRel.split('/'));
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dirAbs, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
+        if (found.length >= maxFiles) break;
+        if (entry.isSymbolicLink() || entry.name.startsWith('.')) continue;
+        const childRel = `${dirRel}/${entry.name}`;
+        if (entry.isDirectory()) {
+          if (!skipSubdirNames.has(entry.name.toLowerCase())) {
+            stack.push(childRel);
+          }
+        } else if (entry.isFile() && extRe.test(entry.name)) {
+          found.push(childRel);
         }
       }
     }
-  } catch {
-    // no .cursor/rules
+    return found.sort((a, b) => a.localeCompare(b));
+  };
+
+  for (const rootDoc of [
+    'CLAUDE.md',
+    'AGENTS.md',
+    'GEMINI.md',
+    '.cursorrules',
+    '.windsurfrules',
+    '.clinerules',
+    '.github/copilot-instructions.md',
+    '.junie/guidelines.md',
+    '.junie/AGENTS.md',
+  ]) {
+    const content = readSafeNoSymlink(rootDoc);
+    if (content !== null) {
+      addFullResident(rootDoc, content);
+    }
   }
 
-  // .claude/skills/*/SKILL.md (verify .claude and .claude/skills are real directories, never symlinks)
+  // Nested subdirectory GEMINI.md files (Gemini CLI concatenates root + subdirectory GEMINI.md files additively)
+  if (realRoot) {
+    const skipGeminiWalkDirs = new Set([
+      '.git',
+      '.claude',
+      '.cursor',
+      '.windsurf',
+      '.clinerules',
+      '.cline',
+      '.roo',
+      '.github',
+      '.junie',
+      'node_modules',
+      'dist',
+      'build',
+      'out',
+      'vendor',
+      'reporot-fixes',
+      'benchmark',
+      'test',
+      'tests',
+      '__tests__',
+      'fixtures',
+      'site',
+      '.worktrees',
+      'worktrees',
+    ]);
+    const stack = [''];
+    let scannedDirs = 0;
+    while (stack.length > 0 && scannedDirs < 300) {
+      const relDir = stack.pop()!;
+      scannedDirs++;
+      const absDir = relDir ? path.join(realRoot, ...relDir.split('/')) : realRoot;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(absDir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      if (relDir !== '' && entries.some((e) => e.name === '.git')) continue;
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const childRel = relDir ? `${relDir}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          if (!entry.name.startsWith('.') && !skipGeminiWalkDirs.has(entry.name)) {
+            stack.push(childRel);
+          }
+        } else if (relDir !== '' && entry.isFile() && entry.name === 'GEMINI.md') {
+          const content = readSafeNoSymlink(childRel);
+          if (content !== null) addFullResident(childRel, content);
+        }
+      }
+    }
+  }
+
+  // .cursor/rules/*.mdc
+  for (const rel of listContainedFilesRecursive('.cursor/rules', /\.mdc$/i)) {
+    const content = readSafeNoSymlink(rel);
+    if (!content) continue;
+    const fmText = extractClosedFrontmatterText(content) ?? '';
+    const alwaysApply = getYamlScalarField(fmText, 'alwaysApply')?.toLowerCase() === 'true';
+    if (alwaysApply) {
+      addFullResident(rel, content);
+    } else {
+      addMetadataOnly(rel, fmText || path.posix.basename(rel));
+    }
+  }
+
+  // .windsurf/rules/**/*.md (trigger: always_on or missing frontmatter -> resident; glob/model_decision/manual -> metadata-only)
+  for (const rel of listContainedFilesRecursive('.windsurf/rules', /\.md$/i)) {
+    if (path.posix.basename(rel).toLowerCase() === 'readme.md') continue;
+    const content = readSafeNoSymlink(rel);
+    if (!content) continue;
+    const fmText = extractClosedFrontmatterText(content) ?? '';
+    const trigger = (getYamlScalarField(fmText, 'trigger') ?? 'always_on').toLowerCase();
+    if (trigger === 'always_on') {
+      addFullResident(rel, content);
+    } else {
+      addMetadataOnly(rel, fmText || path.posix.basename(rel));
+    }
+  }
+
+  // Cline directory rules (.clinerules/ excluding hooks & workflows, and .cline/rules/)
+  const clineRuleFiles = [
+    ...listContainedFilesRecursive(
+      '.clinerules',
+      /\.(?:md|markdown|txt)$/i,
+      new Set(['hooks', 'workflows'])
+    ),
+    ...listContainedFilesRecursive(
+      '.cline/rules',
+      /\.(?:md|markdown|txt)$/i,
+      new Set(['hooks', 'workflows'])
+    ),
+  ];
+  for (const rel of clineRuleFiles) {
+    if (path.posix.basename(rel).toLowerCase() === 'readme.md') continue;
+    const content = readSafeNoSymlink(rel);
+    if (!content) continue;
+    const fmText = extractClosedFrontmatterText(content) ?? '';
+    if (getYamlScalarField(fmText, 'disabled')?.toLowerCase() === 'true') continue;
+    const pathsField = getYamlStringOrListField(fmText, 'paths');
+    if (pathsField.present) {
+      if (pathsField.values.length > 0) {
+        addMetadataOnly(rel, fmText || path.posix.basename(rel));
+      }
+    } else {
+      addFullResident(rel, content);
+    }
+  }
+
+  // Roo Code rules (.roo/rules/* shadows root .roorules; .roo/rules-code/* shadows root .roorules-code)
+  const rooGeneralDirFiles = listContainedFilesRecursive('.roo/rules', /\.(?:md|markdown|txt)$/i);
+  if (rooGeneralDirFiles.length > 0) {
+    for (const rel of rooGeneralDirFiles) {
+      const content = readSafeNoSymlink(rel);
+      if (content !== null) addFullResident(rel, content);
+    }
+  } else {
+    const rootRoo = readSafeNoSymlink('.roorules');
+    if (rootRoo !== null) addFullResident('.roorules', rootRoo);
+  }
+
+  const rooCodeDirFiles = listContainedFilesRecursive('.roo/rules-code', /\.(?:md|markdown|txt)$/i);
+  if (rooCodeDirFiles.length > 0) {
+    for (const rel of rooCodeDirFiles) {
+      const content = readSafeNoSymlink(rel);
+      if (content !== null) addFullResident(rel, content);
+    }
+  } else {
+    const rootRooCode = readSafeNoSymlink('.roorules-code');
+    if (rootRooCode !== null) addFullResident('.roorules-code', rootRooCode);
+  }
+
+  // GitHub Copilot .github/instructions/**/*.instructions.md (applyTo: "**" or "**/*" -> resident; scoped -> metadata-only)
+  for (const rel of listContainedFilesRecursive('.github/instructions', /\.instructions\.md$/i)) {
+    const content = readSafeNoSymlink(rel);
+    if (!content) continue;
+    const fmText = extractClosedFrontmatterText(content) ?? '';
+    const applyField = getYamlStringOrListField(fmText, 'applyTo');
+    if (applyField.values.some((g) => g === '**' || g === '**/*')) {
+      addFullResident(rel, content);
+    } else if (applyField.values.length > 0) {
+      addMetadataOnly(rel, fmText || path.posix.basename(rel));
+    }
+  }
+
+  // .claude/skills/*/SKILL.md
   try {
-    const realRoot = fs.realpathSync.native(repoRoot);
-    const dotClaude = path.join(realRoot, '.claude');
-    const skillsDir = path.join(dotClaude, 'skills');
-    if (
-      !fs.lstatSync(dotClaude).isSymbolicLink() &&
-      !fs.lstatSync(skillsDir).isSymbolicLink() &&
-      fs.lstatSync(skillsDir).isDirectory()
-    ) {
-      for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
-        if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
-        const rel = `.claude/skills/${entry.name}/SKILL.md`;
-        const content = readSafeNoSymlink(rel);
-        if (!content) continue;
-        const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
-        const fmText = fmMatch ? fmMatch[1] : entry.name;
-        const metaTokens = Math.max(15, Math.ceil(Buffer.byteLength(fmText, 'utf8') / 4));
-        skillsMetadataOnlyTokens += metaTokens;
-        files.push({ file: rel, mode: 'frontmatter-metadata-only', tokens: metaTokens });
+    if (realRoot) {
+      const dotClaude = path.join(realRoot, '.claude');
+      const skillsDir = path.join(dotClaude, 'skills');
+      if (
+        !fs.lstatSync(dotClaude).isSymbolicLink() &&
+        !fs.lstatSync(skillsDir).isSymbolicLink() &&
+        fs.lstatSync(skillsDir).isDirectory()
+      ) {
+        for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+          if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+          const rel = `.claude/skills/${entry.name}/SKILL.md`;
+          const content = readSafeNoSymlink(rel);
+          if (!content) continue;
+          const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
+          const fmText = fmMatch ? fmMatch[1] : entry.name;
+          addMetadataOnly(rel, fmText);
+        }
       }
     }
   } catch {
@@ -431,17 +636,25 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
   const nowMs = options.nowMs ?? Date.now();
   const sinceCutoffMs = nowMs - sinceDays * 86_400_000;
   const plan = normalizeBillingPlan(options.plan);
-  const agents: AgentKind[] = options.agents ?? ['claude', 'codex'];
+  const agents: AgentKind[] = options.agents ?? ['claude', 'codex', 'cline', 'roo'];
 
   options.onProgress?.('Engine 1: resolving repo identity & discovering local AI session ledgers...');
   const target = await resolveTargetRepoIdentity(options.repoPath);
 
   const candidateFiles: Array<{ agent: AgentKind; filePath: string }> = [];
+  const clineRoots: string[] = [];
+  const rooRoots: string[] = [];
 
   if (options.extraSessionDirs && options.extraSessionDirs.length > 0) {
     for (const d of options.extraSessionDirs) {
-      const found = await discoverJsonlFiles(d.dir);
-      for (const f of found) candidateFiles.push({ agent: d.agent, filePath: f });
+      if (d.agent === 'cline') {
+        clineRoots.push(d.dir);
+      } else if (d.agent === 'roo') {
+        rooRoots.push(d.dir);
+      } else {
+        const found = await discoverJsonlFiles(d.dir);
+        for (const f of found) candidateFiles.push({ agent: d.agent, filePath: f });
+      }
     }
   } else {
     const tasks: Array<Promise<Array<{ agent: AgentKind; filePath: string }>>> = [];
@@ -470,6 +683,12 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
           )
         );
       }
+    }
+    if (agents.includes('cline')) {
+      clineRoots.push(...getIdeAgentStorageRoots('cline', options.clineStorageDir));
+    }
+    if (agents.includes('roo')) {
+      rooRoots.push(...getIdeAgentStorageRoots('roo', options.rooStorageDir));
     }
     const groups = await Promise.all(tasks);
     for (const g of groups) candidateFiles.push(...g);
@@ -506,6 +725,35 @@ export async function scanRepoSessions(options: ScanSessionsOptions): Promise<Se
         }
       : undefined,
   });
+
+  if (clineRoots.length > 0) {
+    await readIdeAgentTasksStreaming({
+      agent: 'cline',
+      storageRoots: clineRoots,
+      target,
+      sinceCutoffMs,
+      stats,
+      onSession: (session) => {
+        const ta0 = performance.now();
+        accumulator.ingestSession(session);
+        inlineAnalysisMs += performance.now() - ta0;
+      },
+    });
+  }
+  if (rooRoots.length > 0) {
+    await readIdeAgentTasksStreaming({
+      agent: 'roo',
+      storageRoots: rooRoots,
+      target,
+      sinceCutoffMs,
+      stats,
+      onSession: (session) => {
+        const ta0 = performance.now();
+        accumulator.ingestSession(session);
+        inlineAnalysisMs += performance.now() - ta0;
+      },
+    });
+  }
   const tAfterStream = performance.now();
 
   const report = accumulator.finalize(stats);
@@ -579,7 +827,8 @@ function deduplicateEventsIfNeeded(
   return out;
 }
 
-const SHELL_TOOL_NAME_RE = /^(?:bash|shell|shell_command|exec_command|run_command|terminal)$/i;
+const SHELL_TOOL_NAME_RE =
+  /^(?:bash|shell|shell_command|exec_command|execute_command|run_command|terminal)$/i;
 const MULTI_SUBCOMMAND_BINS = new Set([
   'git',
   'npm',
@@ -633,10 +882,12 @@ function formatSafeToolDriverLabel(toolName: string, command?: string): string {
 }
 
 interface ClaudeS03SessionSummary {
+  agent: AgentKind;
   sessionTurnIndex: number;
   firstTurnTotalInputTokens: number;
   prevModel: string | undefined;
   sessionComputeUsd: number;
+  sessionTheoreticalUsd: number;
   sessionWasteUsd: number;
 }
 
@@ -739,6 +990,8 @@ export function createSessionForensicsAccumulator(params: {
   let matchedSessionsCount = 0;
   let claudeSessionsCount = 0;
   let codexSessionsCount = 0;
+  let clineSessionsCount = 0;
+  let rooSessionsCount = 0;
   let totalTurnsCount = 0;
   let totalComputeApiEqUsd = 0;
   let claudeTotalWasteUsd = 0;
@@ -759,7 +1012,9 @@ export function createSessionForensicsAccumulator(params: {
   const ingestSession = (session: MatchedSessionLog): void => {
     matchedSessionsCount++;
     if (session.agent === 'claude') claudeSessionsCount++;
-    else codexSessionsCount++;
+    else if (session.agent === 'codex') codexSessionsCount++;
+    else if (session.agent === 'cline') clineSessionsCount++;
+    else if (session.agent === 'roo') rooSessionsCount++;
 
     const toolCallById = new Map<string, { name: string; command?: string; filePath?: string }>();
     let prevTurnTs: number | null = null;
@@ -779,6 +1034,7 @@ export function createSessionForensicsAccumulator(params: {
     let sessionTurnIndex = 0;
     let firstTurnTotalInputTokens = 0;
     let sessionComputeUsd = 0;
+    let sessionTheoreticalUsd = 0;
     let sessionWasteUsd = 0;
 
     // Codex rate_limits.primary.used_percent tracking within session
@@ -893,8 +1149,15 @@ export function createSessionForensicsAccumulator(params: {
       totalTurnsCount++;
       const model = ev.model ?? prevModel;
       const pricing = getPricingForModel(model, session.agent);
-      const turnUsd = computeTurnUsd(ev.usage, pricing);
+      const theoreticalTurnUsd = computeTurnUsd(ev.usage, pricing);
+      const hasExplicitCost = ev.explicitCostUsd !== undefined && ev.explicitCostUsd > 0;
+      const turnUsd = hasExplicitCost ? ev.explicitCostUsd! : theoreticalTurnUsd;
+      // Scale theoretical PRICING_TABLE waste rates to actual ledger USD when provider reported explicit cost
+      // (prevents 10x-20x waste overestimation on Flash/DeepSeek/mini models or underestimation on o1-pro).
+      const costScale =
+        hasExplicitCost && theoreticalTurnUsd > 0 ? turnUsd / theoreticalTurnUsd : 1;
       sessionComputeUsd += turnUsd;
+      sessionTheoreticalUsd += theoreticalTurnUsd;
       totalComputeApiEqUsd += turnUsd;
 
       const turnTotalInput =
@@ -944,8 +1207,10 @@ export function createSessionForensicsAccumulator(params: {
       };
 
       // --- Rule S-01: 5m Ephemeral Cache Cliff & Codex Cache Blackhole ---
+      const supportsAnthropicEphemeralCache =
+        session.agent === 'claude' || session.agent === 'cline' || session.agent === 'roo';
       let hitS01CliffOnTurn = false;
-      if (session.agent === 'claude' && prevUsage && !pendingCompactReset) {
+      if (supportsAnthropicEphemeralCache && prevUsage && !pendingCompactReset) {
         const gapMs =
           ev.timestampMs !== null && prevTurnTs !== null ? ev.timestampMs - prevTurnTs : 0;
         const prevCachedPrefix =
@@ -966,10 +1231,11 @@ export function createSessionForensicsAccumulator(params: {
           const actualReingestRate =
             ev.usage.cacheCreationInputTokens > 0 ? pricing.cacheWrite5m : pricing.input;
           const rawCliffUsd =
-            (cliffTokens * Math.max(0, actualReingestRate - pricing.cacheRead)) / 1_000_000;
+            ((cliffTokens * Math.max(0, actualReingestRate - pricing.cacheRead)) / 1_000_000) *
+            costScale;
           const creditedUsd = allocateWaste('S-01', cliffTokens, rawCliffUsd, 1);
 
-          if (isSubagentTurn) {
+          if (session.agent === 'claude' && isSubagentTurn) {
             s01Detail.subagent5mCliffCount++;
             s01Detail.subagent5mCliffUsd += creditedUsd;
             if (gapMs <= 3_600_000) {
@@ -999,7 +1265,12 @@ export function createSessionForensicsAccumulator(params: {
         }
       }
 
-      if (isSubagentTurn && !hitS01CliffOnTurn && ev.usage.ephemeral5mInputTokens > 0) {
+      if (
+        session.agent === 'claude' &&
+        isSubagentTurn &&
+        !hitS01CliffOnTurn &&
+        ev.usage.ephemeral5mInputTokens > 0
+      ) {
         // Initial non-cliff 5m cache write in subagent would cost +0.75x under 1h TTL (2.0x vs 1.25x)
         subagent1hExtraWriteCostUsd +=
           (ev.usage.ephemeral5mInputTokens * (pricing.cacheWrite1h - pricing.cacheWrite5m)) /
@@ -1008,7 +1279,7 @@ export function createSessionForensicsAccumulator(params: {
 
       // --- Rule S-02: Prefix / Tool Sequence Mutation Cache Bust ---
       if (
-        session.agent === 'claude' &&
+        supportsAnthropicEphemeralCache &&
         !hitS01CliffOnTurn &&
         prevUsage &&
         !pendingCompactReset &&
@@ -1027,13 +1298,17 @@ export function createSessionForensicsAccumulator(params: {
         ) {
           const bustedTokens = Math.min(prevCachedPrefix, ev.usage.cacheCreationInputTokens);
           const rawBustUsd =
-            (bustedTokens * Math.max(0, pricing.cacheWrite5m - pricing.cacheRead)) / 1_000_000;
+            ((bustedTokens * Math.max(0, pricing.cacheWrite5m - pricing.cacheRead)) / 1_000_000) *
+            costScale;
           allocateWaste('S-02', bustedTokens, rawBustUsd, 1);
           if (pendingHarnessEditFile) {
             s02MidSessionClaudeMdBusts++;
             if (rules['S-02'].details.length < MAX_S02_DETAIL_ENTRIES) {
+              const editLabel = /(?:^|[\\/])CLAUDE\.md$/i.test(pendingHarnessEditFile)
+                ? 'CLAUDE.md Mid-Session Edit Cache Bust'
+                : 'Harness Rule Mid-Session Edit Cache Bust';
               rules['S-02'].details.push(
-                `CLAUDE.md Mid-Session Edit Cache Bust (${pendingHarnessEditFile} in session ${session.sessionId})`
+                `${editLabel} (${pendingHarnessEditFile} in session ${session.sessionId})`
               );
             }
           }
@@ -1045,7 +1320,7 @@ export function createSessionForensicsAccumulator(params: {
         const replayTokens = Math.min(activeGiantReplayTokens, turnTotalInput);
         const effectiveRate =
           ev.usage.cacheReadInputTokens >= replayTokens ? pricing.cacheRead : pricing.input;
-        const rawReplayUsd = (replayTokens * effectiveRate) / 1_000_000;
+        const rawReplayUsd = ((replayTokens * effectiveRate) / 1_000_000) * costScale;
         const creditedReplayUsd = allocateWaste('S-05', replayTokens, rawReplayUsd, 1);
         if (creditedReplayUsd > 0 && activeGiantSources.length > 0) {
           for (const src of activeGiantSources) {
@@ -1073,7 +1348,7 @@ export function createSessionForensicsAccumulator(params: {
               ? pricing.cacheWrite5m
               : pricing.input
             : pricing.cacheRead;
-        const rawResidentUsd = (excessResidentTokens * effectiveRate) / 1_000_000;
+        const rawResidentUsd = ((excessResidentTokens * effectiveRate) / 1_000_000) * costScale;
         allocateWaste('S-04', excessResidentTokens, rawResidentUsd, sessionTurnIndex === 1 ? 1 : 0);
       }
 
@@ -1116,7 +1391,7 @@ export function createSessionForensicsAccumulator(params: {
         pendingErrorsForNextUsage = [];
       } else if (sessionTurnIndex > 40 && turnTotalInput > 100_000) {
         const degTokens = Math.round((turnTotalInput - 80_000) * 0.25);
-        const degUsd = (degTokens * pricing.cacheRead) / 1_000_000;
+        const degUsd = ((degTokens * pricing.cacheRead) / 1_000_000) * costScale;
         allocateWaste('S-06', degTokens, degUsd, 1);
       }
 
@@ -1154,16 +1429,18 @@ export function createSessionForensicsAccumulator(params: {
 
     // Record compact ~40B summary for deferred S-03 Dead MCP Schema Tax once all sessions' MCP usage is known
     if (
-      session.agent === 'claude' &&
+      (session.agent === 'claude' || session.agent === 'cline' || session.agent === 'roo') &&
       sessionTurnIndex > 0 &&
       firstTurnTotalInputTokens > 0 &&
       mcpServers.length > 0
     ) {
       claudeS03Summaries.push({
+        agent: session.agent,
         sessionTurnIndex,
         firstTurnTotalInputTokens,
         prevModel,
         sessionComputeUsd,
+        sessionTheoreticalUsd,
         sessionWasteUsd,
       });
     }
@@ -1184,29 +1461,40 @@ export function createSessionForensicsAccumulator(params: {
       0
     );
 
+    let appliedToolSearchDiscountOnS03 = false;
     if (rawDeadMcpTokensPerSession > 0) {
-      const discountFactor = anyToolSearchDetected ? 0.15 : 1.0;
       for (const s03 of claudeS03Summaries) {
+        // ENABLE_TOOL_SEARCH lazy schema loading is specific to Claude Code (never discount Cline/Roo)
+        const useToolSearchDiscount = s03.agent === 'claude' && anyToolSearchDetected;
+        const discountFactor = useToolSearchDiscount ? 0.15 : 1.0;
         const cappedFirstTurnMcp = Math.min(
           rawDeadMcpTokensPerSession,
           Math.floor(s03.firstTurnTotalInputTokens * 0.85)
         );
         const effectiveMcpTokensPerTurn = Math.round(cappedFirstTurnMcp * discountFactor);
         if (effectiveMcpTokensPerTurn > 0) {
-          const pricing = getPricingForModel(s03.prevModel, 'claude');
+          const pricing = getPricingForModel(s03.prevModel, s03.agent);
+          const s03CostScale =
+            s03.sessionTheoreticalUsd > 0 && s03.sessionComputeUsd > 0
+              ? s03.sessionComputeUsd / s03.sessionTheoreticalUsd
+              : 1;
           const rawMcpUsd =
-            (effectiveMcpTokensPerTurn * pricing.cacheWrite5m +
+            ((effectiveMcpTokensPerTurn * pricing.cacheWrite5m +
               Math.max(0, s03.sessionTurnIndex - 1) *
                 effectiveMcpTokensPerTurn *
                 pricing.cacheRead) /
-            1_000_000;
+              1_000_000) *
+            s03CostScale;
           const remainingSessionBudget = Math.max(0, s03.sessionComputeUsd - s03.sessionWasteUsd);
           const cappedMcpUsd = Math.min(rawMcpUsd, remainingSessionBudget);
           if (cappedMcpUsd > 0) {
+            if (useToolSearchDiscount) appliedToolSearchDiscountOnS03 = true;
             rules['S-03'].wastedApiEqUsd += cappedMcpUsd;
             rules['S-03'].wastedTokens += effectiveMcpTokensPerTurn * s03.sessionTurnIndex;
             rules['S-03'].occurrences += deadMcpServers.length;
-            claudeTotalWasteUsd += cappedMcpUsd;
+            if (s03.agent === 'claude') {
+              claudeTotalWasteUsd += cappedMcpUsd;
+            }
           }
         }
       }
@@ -1239,7 +1527,7 @@ export function createSessionForensicsAccumulator(params: {
     if (deadMcpServers.length > 0 && rules['S-03'].occurrences > 0) {
       rules['S-03'].details.push(
         `Unused MCP servers (0 calls): ${deadMcpServers.map((d) => d.serverKey).join(', ')}${
-          anyToolSearchDetected ? ' [15% ENABLE_TOOL_SEARCH discount applied]' : ''
+          appliedToolSearchDiscountOnS03 ? ' [15% ENABLE_TOOL_SEARCH discount applied]' : ''
         }`
       );
     }
@@ -1291,6 +1579,12 @@ export function createSessionForensicsAccumulator(params: {
           ? `${(codexNativePrimaryUsedPercent / 100).toFixed(1)}x 5h windows`
           : `${codexNativePrimaryUsedPercent.toFixed(1)}%`;
       claudeQuotaReferenceText = `Codex Primary Window Quota Burn: ${codexBurnLabel} across ${codexSessionsCount} session(s)`;
+    } else if (
+      claudeSessionsCount === 0 &&
+      codexSessionsCount === 0 &&
+      clineSessionsCount + rooSessionsCount > 0
+    ) {
+      claudeQuotaReferenceText = `Direct API / IDE Extension Ledger: $${totalComputeApiEqUsd.toFixed(2)} billed across ${clineSessionsCount + rooSessionsCount} Cline/Roo task(s)`;
     } else if (hide5hBlockMetric) {
       const weeklyPct =
         claudePeakObservedWeeklyUsd > 0
@@ -1315,6 +1609,8 @@ export function createSessionForensicsAccumulator(params: {
       matchedSessionsCount,
       claudeSessionsCount,
       codexSessionsCount,
+      clineSessionsCount,
+      rooSessionsCount,
       totalTurnsCount,
       totalComputeApiEqUsd: Number(totalComputeApiEqUsd.toFixed(4)),
       preventableWasteApiEqUsd: Number(preventableWasteApiEqUsd.toFixed(4)),
@@ -1327,7 +1623,8 @@ export function createSessionForensicsAccumulator(params: {
       rules,
       s01Detail,
       s02MidSessionClaudeMdBusts,
-      s03ToolSearchDiscountApplied: anyToolSearchDetected,
+      s03ToolSearchDiscountApplied:
+        claudeSessionsCount > 0 ? anyToolSearchDetected : appliedToolSearchDiscountOnS03,
       s03DeadMcpServers: rules['S-03'].occurrences > 0 ? deadMcpServers : [],
       s04Detail,
       s05TopDrivers,

@@ -440,9 +440,121 @@ export function parseMarkdownDocument(relPath: string, content: string): ParsedM
   };
 }
 
+const ROOT_ROORULES_MODE_RE = /^\.roorules-[A-Za-z0-9_-]+$/;
+const ROO_RULES_DIR_FILE_RE = /^\.roo\/rules(?:-[A-Za-z0-9_-]+)?\/.+\.(?:md|markdown|txt)$/i;
+const CLINE_WORKFLOW_FILE_RE = /^\.(?:clinerules|cline)\/workflows\/.+\.(?:md|markdown|txt)$/i;
+const CLINE_HOOKS_FILE_RE = /^\.(?:clinerules|cline)\/hooks\//i;
+const CLINE_RULES_DIR_FILE_RE = /^\.(?:clinerules|cline\/rules)\/.+\.(?:md|markdown|txt)$/i;
+
+function stripInlineYamlComment(val: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < val.length; i++) {
+    const ch = val[i];
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+    } else if (ch === '"' && !inSingle && val[i - 1] !== '\\') {
+      inDouble = !inDouble;
+    } else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(val[i - 1]))) {
+      return val.slice(0, i).trim();
+    }
+  }
+  return val.trim();
+}
+
+function unquoteYamlAtom(raw: string): string {
+  const s = stripInlineYamlComment(raw);
+  if (!s) return '';
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1).trim();
+  }
+  if (/^(?:null|~)$/i.test(s)) return '';
+  return s.trim();
+}
+
+/**
+ * Extract closed YAML frontmatter block text matching `parseMarkdownDocument` delimiter rules
+ * (`---` open on line 1, `---` or `...` close with optional trailing whitespace).
+ */
+export function extractClosedFrontmatterText(rawContent: string): string | null {
+  const lines = rawContent.split(/\r?\n/);
+  if (lines[0]?.trim() !== '---') return null;
+  const fmLines: string[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (t === '---' || t === '...') {
+      return fmLines.join('\n');
+    }
+    fmLines.push(lines[i]);
+  }
+  return null;
+}
+
+/**
+ * Read a scalar YAML frontmatter property, rejecting empty quotes (`""` / `''`), whitespace-only
+ * values, empty arrays (`[]`), and YAML `null`/`~`.
+ */
+export function getYamlScalarField(fmText: string, key: string): string | null {
+  if (!fmText) return null;
+  const lines = fmText.split(/\r?\n/);
+  const keyRe = new RegExp(`^\\s*${key}\\s*:\\s*(.*)$`);
+  for (const line of lines) {
+    const m = keyRe.exec(line);
+    if (!m) continue;
+    const rest = stripInlineYamlComment(m[1]);
+    if (!rest || rest.startsWith('[')) return '';
+    return unquoteYamlAtom(rest);
+  }
+  return null;
+}
+
+/**
+ * Read a YAML frontmatter field that may be a single string, an inline `[...]` array,
+ * or a multi-line `- item` list. Distinguishes absent key vs present-but-empty (`""`, `[]`, bare `key:`).
+ */
+export function getYamlStringOrListField(
+  fmText: string,
+  key: string
+): { present: boolean; values: string[] } {
+  if (!fmText) return { present: false, values: [] };
+  const lines = fmText.split(/\r?\n/);
+  const keyRe = new RegExp(`^\\s*${key}\\s*:\\s*(.*)$`);
+  for (let i = 0; i < lines.length; i++) {
+    const m = keyRe.exec(lines[i]);
+    if (!m) continue;
+    const rest = stripInlineYamlComment(m[1]);
+    if (rest.startsWith('[')) {
+      const closeIdx = rest.lastIndexOf(']');
+      const inner = closeIdx > 0 ? rest.slice(1, closeIdx).trim() : rest.slice(1).trim();
+      if (!inner) return { present: true, values: [] };
+      const items = inner
+        .split(',')
+        .map((part) => unquoteYamlAtom(part))
+        .filter((v) => v.length > 0);
+      return { present: true, values: items };
+    }
+    if (rest.length > 0) {
+      const scalar = unquoteYamlAtom(rest);
+      return { present: true, values: scalar ? [scalar] : [] };
+    }
+    // Multi-line YAML list (`- item`) following bare `key:`
+    const values: string[] = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const sub = lines[j];
+      if (!sub.trim() || /^\s*#/.test(sub)) continue;
+      const itemMatch = /^\s*-\s*(.*)$/.exec(sub);
+      if (!itemMatch) break;
+      const val = unquoteYamlAtom(itemMatch[1]);
+      if (val) values.push(val);
+    }
+    return { present: true, values };
+  }
+  return { present: false, values: [] };
+}
+
 /**
  * Determine whether a repo-relative path is an active Documentation / AI Harness file to audit.
- * Excludes test/benchmark synthetic fixtures, archives, changelogs, and license notices.
+ * Excludes test/benchmark synthetic fixtures, archives, changelogs, lifecycle hooks, and license notices.
  */
 export function isActiveDocOrHarnessFile(relPath: string): boolean {
   // Exclude synthetic fixtures, archives, changelogs, legal notices
@@ -459,15 +571,41 @@ export function isActiveDocOrHarnessFile(relPath: string): boolean {
   if (/(?:^|\/)(?:\.scratch|\.opencode)\//i.test(relPath)) {
     return false;
   }
+  // Exclude Cline executable lifecycle hook scripts (.clinerules/hooks/*, .cline/hooks/*)
+  if (CLINE_HOOKS_FILE_RE.test(relPath)) {
+    return false;
+  }
   const base = path.posix.basename(relPath);
   if (/^(?:CHANGELOG\.md|THIRD_PARTY_NOTICES\.md|LICENSE(?:\.md)?)$/i.test(base)) {
     return false;
   }
 
-  if (relPath === '.cursorrules' || relPath === '.github/copilot-instructions.md') {
+  // Single-file extensionless AI rulebooks at repo root
+  if (
+    relPath === '.cursorrules' ||
+    relPath === '.windsurfrules' ||
+    relPath === '.clinerules' ||
+    relPath === '.roorules' ||
+    ROOT_ROORULES_MODE_RE.test(relPath) ||
+    relPath === '.github/copilot-instructions.md' ||
+    relPath === '.junie/guidelines.md' ||
+    relPath === '.junie/AGENTS.md'
+  ) {
     return true;
   }
   if (relPath.startsWith('.cursor/rules/') && (relPath.endsWith('.mdc') || relPath.endsWith('.md'))) {
+    return true;
+  }
+  if (relPath.startsWith('.windsurf/rules/') && relPath.endsWith('.md')) {
+    return true;
+  }
+  if (CLINE_WORKFLOW_FILE_RE.test(relPath) || CLINE_RULES_DIR_FILE_RE.test(relPath)) {
+    return true;
+  }
+  if (ROO_RULES_DIR_FILE_RE.test(relPath)) {
+    return true;
+  }
+  if (relPath.startsWith('.github/instructions/') && relPath.endsWith('.md')) {
     return true;
   }
   if (relPath.startsWith('.claude/') && relPath.endsWith('.md')) {
@@ -480,12 +618,125 @@ export function isActiveDocOrHarnessFile(relPath: string): boolean {
 }
 
 export function isPrimaryHarnessFile(relPath: string): boolean {
+  if (CLINE_HOOKS_FILE_RE.test(relPath) || CLINE_WORKFLOW_FILE_RE.test(relPath)) {
+    return false;
+  }
   const base = path.posix.basename(relPath);
+  if (
+    base.toLowerCase() === 'readme.md' &&
+    (relPath.startsWith('.cursor/rules/') || relPath.startsWith('.github/instructions/'))
+  ) {
+    return false;
+  }
   return (
     base === 'CLAUDE.md' ||
     base === 'AGENTS.md' ||
+    base === 'GEMINI.md' ||
     relPath === '.github/copilot-instructions.md' ||
+    relPath.startsWith('.github/instructions/') ||
+    relPath === '.junie/guidelines.md' ||
+    relPath === '.junie/AGENTS.md' ||
     relPath === '.cursorrules' ||
-    relPath.startsWith('.cursor/rules/')
+    relPath.startsWith('.cursor/rules/') ||
+    relPath === '.windsurfrules' ||
+    relPath.startsWith('.windsurf/rules/') ||
+    relPath === '.clinerules' ||
+    CLINE_RULES_DIR_FILE_RE.test(relPath) ||
+    relPath === '.roorules' ||
+    ROOT_ROORULES_MODE_RE.test(relPath) ||
+    ROO_RULES_DIR_FILE_RE.test(relPath)
   );
+}
+
+/**
+ * Determine whether a parsed harness document is genuinely always-resident (not disabled,
+ * not shadowed by a higher-precedence Roo directory, and not scoped to on-demand globs/triggers).
+ */
+export function isAlwaysResidentHarnessDoc(
+  doc: Pick<ParsedMarkdownDoc, 'relPath' | 'frontmatterText' | 'hasUnclosedFrontmatter'>,
+  allFiles?: Iterable<string>
+): boolean {
+  const rel = doc.relPath;
+  if (!isPrimaryHarnessFile(rel)) return false;
+  const fm = doc.hasUnclosedFrontmatter ? '' : doc.frontmatterText;
+
+  if (rel.startsWith('.cursor/rules/')) {
+    if (!rel.endsWith('.mdc') || doc.hasUnclosedFrontmatter) return false;
+    return getYamlScalarField(fm, 'alwaysApply')?.toLowerCase() === 'true';
+  }
+  if (rel.startsWith('.windsurf/rules/')) {
+    if (doc.hasUnclosedFrontmatter) return false;
+    const trig = (getYamlScalarField(fm, 'trigger') ?? 'always_on').toLowerCase();
+    return trig === 'always_on';
+  }
+  if (CLINE_RULES_DIR_FILE_RE.test(rel)) {
+    if (doc.hasUnclosedFrontmatter) return false;
+    if (getYamlScalarField(fm, 'disabled')?.toLowerCase() === 'true') return false;
+    const pathsField = getYamlStringOrListField(fm, 'paths');
+    return !pathsField.present;
+  }
+  if (rel === '.roorules') {
+    if (allFiles) {
+      for (const p of allFiles) {
+        if (/^\.roo\/rules\/.+\.(?:md|markdown|txt)$/i.test(p)) return false;
+      }
+    }
+    return true;
+  }
+  if (ROOT_ROORULES_MODE_RE.test(rel)) {
+    const modeSlug = rel.slice('.roorules-'.length);
+    if (modeSlug !== 'code') return false;
+    if (allFiles) {
+      for (const p of allFiles) {
+        if (p.startsWith('.roo/rules-code/') && /\.(?:md|markdown|txt)$/i.test(p)) return false;
+      }
+    }
+    return true;
+  }
+  if (ROO_RULES_DIR_FILE_RE.test(rel)) {
+    return /^\.roo\/rules(?:-code)?\//i.test(rel);
+  }
+  if (rel.startsWith('.github/instructions/')) {
+    if (!rel.endsWith('.instructions.md') || doc.hasUnclosedFrontmatter) return false;
+    const applyField = getYamlStringOrListField(fm, 'applyTo');
+    return applyField.values.some((g) => g === '**' || g === '**/*');
+  }
+  return true;
+}
+
+/**
+ * Determine whether a parsed document participates in root/workspace-wide cross-agent D-11 conflict checks.
+ * Excludes subdirectory-scoped CLAUDE.md/AGENTS.md/GEMINI.md and on-demand Cline slash workflows.
+ */
+export function isRootScopeHarnessDoc(relPath: string): boolean {
+  if (CLINE_WORKFLOW_FILE_RE.test(relPath) || CLINE_HOOKS_FILE_RE.test(relPath)) {
+    return false;
+  }
+  const base = path.posix.basename(relPath);
+  if (base.toLowerCase() === 'readme.md') {
+    return false;
+  }
+  if (
+    relPath === 'CLAUDE.md' ||
+    relPath === 'AGENTS.md' ||
+    relPath === 'GEMINI.md' ||
+    relPath === '.cursorrules' ||
+    relPath === '.windsurfrules' ||
+    relPath === '.clinerules' ||
+    relPath === '.roorules' ||
+    relPath === '.roorules-code' ||
+    relPath === '.github/copilot-instructions.md' ||
+    relPath === '.junie/guidelines.md' ||
+    relPath === '.junie/AGENTS.md'
+  ) {
+    return true;
+  }
+  if (relPath.startsWith('.cursor/rules/') && relPath.endsWith('.mdc')) return true;
+  if (relPath.startsWith('.windsurf/rules/') && relPath.endsWith('.md')) return true;
+  if (CLINE_RULES_DIR_FILE_RE.test(relPath)) return true;
+  if (/^\.roo\/rules(?:-code)?\/.+\.(?:md|markdown|txt)$/i.test(relPath)) return true;
+  if (relPath.startsWith('.github/instructions/') && relPath.endsWith('.instructions.md')) {
+    return true;
+  }
+  return false;
 }

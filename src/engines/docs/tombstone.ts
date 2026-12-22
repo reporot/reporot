@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { toPosixRelPath } from '../../protocol/index.js';
-import type { RepoInventory, SafeRepoFile } from './scanner.js';
+import { isActiveDocOrHarnessFile, type RepoInventory, type SafeRepoFile } from './scanner.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -143,6 +143,14 @@ async function findGitGrepSurvivors(
     '.',
     ':(exclude)*.md',
     ':(exclude)*.mdc',
+    ':(exclude).cursorrules',
+    ':(exclude).windsurfrules',
+    ':(exclude).clinerules',
+    ':(exclude).clinerules/**',
+    ':(exclude).cline/rules/**',
+    ':(exclude).roorules',
+    ':(exclude).roorules-*',
+    ':(exclude).roo/rules*/**',
     ':(exclude).reporot-baseline.json',
     ':(exclude)reporot-fixes/**',
     ':(exclude)benchmark/**',
@@ -354,7 +362,13 @@ export async function buildTombstoneIndex(
     ) {
       continue;
     }
-    if (file.relPath.endsWith('.md') || file.relPath.endsWith('.mdc')) continue;
+    if (
+      file.relPath.endsWith('.md') ||
+      file.relPath.endsWith('.mdc') ||
+      isActiveDocOrHarnessFile(file.relPath)
+    ) {
+      continue;
+    }
     if (
       !SOURCE_CODE_EXT_RE.test(file.relPath) &&
       !file.relPath.endsWith('.json') &&

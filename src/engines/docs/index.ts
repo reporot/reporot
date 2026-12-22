@@ -108,7 +108,13 @@ export function measureExposedContractSurface(
     ) {
       continue;
     }
-    if (file.relPath.endsWith('.md') || file.relPath.endsWith('.mdc')) continue;
+    if (
+      file.relPath.endsWith('.md') ||
+      file.relPath.endsWith('.mdc') ||
+      isActiveDocOrHarnessFile(file.relPath)
+    ) {
+      continue;
+    }
 
     const ext = path.posix.extname(file.relPath).toLowerCase();
     if (

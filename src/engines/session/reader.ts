@@ -4,7 +4,7 @@ import type { Transform } from 'node:stream';
 import zlib from 'node:zlib';
 import { doesCwdBelongToRepo, type RepoAttributionTarget } from './worktree.js';
 
-export type AgentKind = 'claude' | 'codex';
+export type AgentKind = 'claude' | 'codex' | 'cline' | 'roo';
 
 export const MAX_FULL_PARSE_LINE_BYTES = 262_144; // 256 KB threshold (v3.2 Spec 2.1.3)
 export const HEADER_PROBE_BYTES = 65_536; // 64 KB header cwd probe (v1.1.0)
@@ -57,6 +57,8 @@ export interface NormalizedSessionEvent {
   isSidechain: boolean;
   isCompactBoundary: boolean;
   usage: NormalizedTurnUsage | null;
+  /** Exact provider/extension USD cost recorded in ledger (e.g. Cline/Roo api_req_started.cost) */
+  explicitCostUsd?: number;
   codexTotalTokens?: number;
   codexRateLimitPrimaryPct?: number;
   codexRateLimitResetsAt?: number;
@@ -270,7 +272,8 @@ function extractUsageObject(
   };
 }
 
-const HARNESS_EDIT_RE = /(?:^|[\\/])(CLAUDE\.md|AGENTS\.md|\.cursor[\\/]rules[\\/][^\\/]+|\.github[\\/]copilot-instructions\.md)$/i;
+export const HARNESS_EDIT_RE =
+  /(?:^|[\\/])(CLAUDE\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|\.clinerules|\.roorules(?:-[A-Za-z0-9_-]+)?|\.cursor[\\/]rules[\\/](?:[^\\/]+[\\/])*[^\\/]+|\.windsurf[\\/]rules[\\/](?:[^\\/]+[\\/])*[^\\/]+|\.clinerules[\\/](?:[^\\/]+[\\/])*[^\\/]+|\.cline[\\/]rules[\\/](?:[^\\/]+[\\/])*[^\\/]+|\.roo[\\/]rules(?:-[A-Za-z0-9_-]+)?[\\/](?:[^\\/]+[\\/])*[^\\/]+|\.github[\\/]copilot-instructions\.md|\.github[\\/]instructions[\\/](?:[^\\/]+[\\/])*[^\\/]+|\.junie[\\/](?:guidelines|AGENTS)\.md)$/i;
 
 function normalizeParsedEvent(
   obj: Record<string, unknown>,
@@ -660,6 +663,9 @@ export function mergeDuplicateMessageEvent(
   // Keep usage ONLY ONCE, preferring the latest non-null usage snapshot on this message.id
   if (incoming.usage !== null) {
     target.usage = incoming.usage;
+  }
+  if (incoming.explicitCostUsd !== undefined) {
+    target.explicitCostUsd = incoming.explicitCostUsd;
   }
   if (incoming.codexRateLimitPrimaryPct !== undefined) {
     target.codexRateLimitPrimaryPct = incoming.codexRateLimitPrimaryPct;
