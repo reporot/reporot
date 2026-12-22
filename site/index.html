@@ -64,8 +64,10 @@
         <span>RepoRot</span>
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#value-bridge">Why Pro</a>
         <a href="#tiers">Pricing</a>
         <a href="#quickstart">Quickstart</a>
+        <a href="#guides">Guides</a>
         <a href="#expense-memo">B2B Expense</a>
         <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a class="nav-cta" href="/portal">License Portal</a>
@@ -84,7 +86,7 @@
 
         <div class="hero-actions">
           <button class="btn btn-secondary" type="button" data-copy-literal="npx reporot" title="Copy free MIT CLI command" style="border-color: var(--accent-border);">
-            <span class="t-dim">$</span>&nbsp;<span class="t-green">npx reporot</span>&nbsp;<span class="t-dim">· Copy ($0 MIT)</span>
+            <span class="t-dim">$</span><span class="t-green">npx reporot</span><span class="t-dim">· Copy ($0 MIT)</span>
           </button>
           <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(reg. $79)</span></a>
           <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 <span style="opacity:0.72; font-weight:500;">(reg. $149)</span></a>
@@ -119,6 +121,75 @@
       </div>
     </section>
 
+    <section class="section" id="value-bridge">
+      <div class="container">
+        <div class="section-header">
+          <h2>Diagnose ($0) &rarr; Clean Today ($0) &rarr; Stop Re-Rot in PRs ($49/$92)</h2>
+          <p class="section-sub">
+            Cleaning stale AI instructions once takes two minutes. Keeping them accurate across a shipping team is why engineering leads add an offline PR contract ratchet.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card step-card">
+            <span class="badge">Step 1 · $0 MIT CLI</span>
+            <h3>Expose the Bleed</h3>
+            <p class="section-sub">
+              Pinpoint <code>&gt;12k</code>-char tool output replays (<code>S-05</code>), 5-minute ephemeral cache cliffs (<code>S-01</code>), dead MCP schema tax (<code>S-03</code>), and the exact stale doc lines triggering failed tool turns across your local JSONL logs.
+            </p>
+            <div class="step-cmd"><code>$ npx reporot</code></div>
+          </article>
+
+          <article class="card step-card">
+            <span class="badge">Step 2 · $0 Deterministic Auto-Fix</span>
+            <h3>Clean &amp; Freeze Legacy Debt</h3>
+            <p class="section-sub">
+              Preview and apply safe patches with automatic backups for <code>git mv</code> renamed paths and silent <code>.cursor/rules/*.md</code> traps (migrated to <code>.mdc</code>), then freeze any intentional legacy exceptions into <code>.reporot-baseline.json</code>.
+            </p>
+            <div class="step-cmd"><code>$ npx reporot fix . --apply</code></div>
+          </article>
+
+          <article class="card card-featured step-card">
+            <span class="badge badge-accent">Step 3 · $49 / $92 One-Time</span>
+            <h3>Stop Tomorrow&#39;s PR From Re-Rotting</h3>
+            <p class="section-sub">
+              Next Tuesday, a teammate or AI agent adds a required function parameter, renames an env var, or drops a Prisma/SQL column without updating <code>CLAUDE.md</code>. Only <code>@reporot/pro</code> (<strong>$49</strong> Indie / <strong>$92</strong> Team) blocks breaking contract drift offline in <code>&lt;80ms</code> before merge.
+            </p>
+            <div class="step-cmd"><code>$ npx reporot init-ci</code></div>
+          </article>
+        </div>
+
+        <div class="roi-strip" role="region" aria-label="B2B ROI and Subscription Comparison">
+          <div class="roi-col">
+            <div class="roi-label"><span class="t-dim">Option A · Status Quo</span></div>
+            <div class="roi-title">Manual PR Review</div>
+            <div class="roi-cost t-amber">Silent Quota Drain</div>
+            <p class="roi-desc">
+              Reviewers miss stale <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> lines when signatures or schemas change—leaving every teammate&#39;s coding agent to hit <code>is_error: true</code> and burn recovery turns.
+            </p>
+          </div>
+
+          <div class="roi-col">
+            <div class="roi-label"><span class="t-red">Option B · Recurring Seat Tax</span></div>
+            <div class="roi-title">Cloud LLM PR Bots</div>
+            <div class="roi-cost t-red">$3,600+/yr <span class="roi-cost-note">per 10 devs ($30/seat/mo)</span></div>
+            <p class="roi-desc">
+              Endless monthly subscription · private diffs exported to third-party LLM clouds · probabilistic review comment walls too noisy to enforce as a hard <code>exit 1</code> gate.
+            </p>
+          </div>
+
+          <div class="roi-col roi-col-featured">
+            <div class="roi-label"><span class="t-green">Option C · One-Time Perpetual Gate</span></div>
+            <div class="roi-title"><code>@reporot/pro</code></div>
+            <div class="roi-cost t-green">$92 One-Time <span class="roi-cost-note">Team (reg. $149) · $0/mo</span></div>
+            <p class="roi-desc">
+              Pay once, keep permanent offline validity forever (<code>$49</code> Indie / <code>$92</code> Team w/ <code>EARLYBIRD</code>) · <strong>0 code egress</strong> · <strong>0 noise on clean PRs</strong> · <strong>Creem.io MoR</strong> compliant VAT/Tax invoice.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="tiers">
       <div class="container">
         <div class="section-header">
@@ -145,7 +216,7 @@
               <li>Exact waste breakdown: <code>S-01..S-06</code> (Claude Ultra weekly view + Codex native <code>used_percent</code>)</li>
               <li>Audits <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.cursor/rules/*.mdc</code>, and repo docs (<code>D-01..D-11</code>)</li>
               <li>Causal Waste Join linking failed tool calls to stale instructions</li>
-              <li>Safe <code>npx reporot fix --dry-run</code> patches, SVG share card, and <code>npx reporot init-ci</code> baseline ratchet</li>
+              <li>Safe <code>npx reporot fix --dry-run</code> / <code>--apply</code> patches, redacted SVG share card, and <code>npx reporot init-ci</code> baseline ratchet</li>
             </ul>
             <div class="card-footer">
               <a class="btn btn-secondary" href="#quickstart">Start in 10 Seconds</a>
@@ -294,11 +365,12 @@ npx reporot
 # Audit docs &amp; AI instruction rules only
 npx reporot docs .
 
-# Generate GitHub Actions workflow + freeze .reporot-baseline.json
-npx reporot init-ci
+# Preview &amp; apply safe git-mv path and .mdc rule fixes
+npx reporot fix . --dry-run
+npx reporot fix . --apply
 
-# Preview safe non-destructive patches
-npx reporot fix . --dry-run</code></pre>
+# Freeze baseline + scaffold GitHub Actions PR gate
+npx reporot init-ci</code></pre>
           </div>
 
           <div class="code-box">
@@ -328,6 +400,46 @@ jobs:
 
         <div class="callout callout-ok" style="margin-top: 1.25rem;">
           <strong>Zero-friction CI hardening built in:</strong> <code>reporot/reporot-action@v1</code> automatically heals shallow <code>fetch-depth: 1</code> checkouts via merge-commit <code>HEAD^1..HEAD^2</code> fetch, verifies <code>EXPECTED_SHA256</code> on cached archives before unpacking, and gracefully degrades to <code>$GITHUB_STEP_SUMMARY</code> + inline annotations if <code>GITHUB_TOKEN</code> is read-only (<code>403</code>).
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="guides">
+      <div class="container">
+        <div class="section-header">
+          <h2>Engineering Deep Dives &amp; Failure-Mode Guides</h2>
+          <p class="section-sub">
+            Exact JSONL cache math, silent IDE rule traps, and deterministic CI patterns behind RepoRot&#39;s engines.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card step-card">
+            <span class="badge">Engine 1 · Quota Math</span>
+            <h3><a href="/guides/claude-code-5-minute-cache-cliff">The 5-Minute Ephemeral Cache Cliff &amp; &gt;12k Tool Output Replays</a></h3>
+            <p class="section-sub">
+              Why 5-hour and weekly quotas evaporate on older monorepos—and why switching one-shot subagents blindly to 1h cache TTL (<code>2.0x</code> write cost) can lose money.
+            </p>
+            <div class="step-cmd"><a href="/guides/claude-code-5-minute-cache-cliff">Read JSONL breakdown &rarr;</a></div>
+          </article>
+
+          <article class="card step-card">
+            <span class="badge">Engine 2 · Cursor Rules</span>
+            <h3><a href="/guides/cursor-rules-md-vs-mdc">Why Cursor Silently Ignores <code>.md</code> Files in <code>.cursor/rules/</code></a></h3>
+            <p class="section-sub">
+              Plain <code>.md</code> files and unclosed YAML frontmatter inside <code>.cursor/rules/</code> sit in Git doing nothing with zero warning—while fighting <code>CLAUDE.md</code> and <code>AGENTS.md</code>.
+            </p>
+            <div class="step-cmd"><a href="/guides/cursor-rules-md-vs-mdc">Read .mdc migration guide &rarr;</a></div>
+          </article>
+
+          <article class="card step-card">
+            <span class="badge">L2 CI · Team Contracts</span>
+            <h3><a href="/guides/prevent-stale-claude-md-agents-md">Stop <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> From Rotting in Team PRs</a></h3>
+            <p class="section-sub">
+              Why rule syncers just propagate dead paths faster and cloud LLM bots create comment fatigue—and how static 4-language signature/schema ratchets run in <code>&lt;80ms</code>.
+            </p>
+            <div class="step-cmd"><a href="/guides/prevent-stale-claude-md-agents-md">Read CI contract architecture &rarr;</a></div>
+          </article>
         </div>
       </div>
     </section>

@@ -51,6 +51,7 @@ body {
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.65;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -87,6 +88,7 @@ code {
   padding: 0.12em 0.42em;
   font-size: 0.875em;
   color: #cfe4ff;
+  overflow-wrap: anywhere;
 }
 
 pre {
@@ -107,6 +109,8 @@ pre code {
   padding: 0;
   font-size: inherit;
   color: inherit;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .container {
@@ -209,6 +213,7 @@ pre code {
 .eyebrow {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   gap: 0.5rem;
   font-family: var(--font-mono);
   font-size: 0.8rem;
@@ -262,6 +267,9 @@ h3 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  text-align: center;
+  max-width: 100%;
   gap: 0.5rem;
   padding: 0.7rem 1.2rem;
   border-radius: var(--radius-sm);
@@ -322,6 +330,8 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   padding: 0.6rem 1rem;
   background: #121822;
   border-bottom: 1px solid var(--border);
@@ -411,6 +421,9 @@ h3 {
   display: inline-flex;
   align-items: center;
   width: fit-content;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.35;
   font-family: var(--font-mono);
   font-size: 0.74rem;
   font-weight: 600;
@@ -552,6 +565,7 @@ h3 {
 
 table {
   width: 100%;
+  min-width: 520px;
   border-collapse: collapse;
   font-size: 0.92rem;
 }
@@ -803,9 +817,103 @@ details.card[open] > summary {
   color: var(--text-dim);
 }
 
+/* 3-Step Value Bridge & B2B ROI Comparison Strip */
+.step-card h3 a {
+  color: inherit;
+}
+
+.step-card h3 a:hover {
+  color: var(--accent);
+}
+
+.step-cmd {
+  margin-top: auto;
+  padding-top: 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.roi-strip {
+  margin-top: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.roi-col {
+  min-width: 0;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border-right: 1px solid var(--border);
+}
+
+.roi-col:last-child {
+  border-right: 0;
+}
+
+.roi-col-featured {
+  background: rgba(56, 217, 150, 0.055);
+}
+
+.roi-label {
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.roi-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #f2f6fd;
+}
+
+.roi-cost {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.roi-cost-note {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.roi-desc {
+  margin: 0.15rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
 @media (max-width: 920px) {
   .grid-3 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roi-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roi-col {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .roi-col:last-child {
+    border-bottom: 0;
   }
 }
 
@@ -883,6 +991,10 @@ details.card[open] > summary {
 
   .card {
     padding: 1.15rem;
+  }
+
+  .roi-col {
+    padding: 1rem 1.05rem;
   }
 
   .terminal-body,
