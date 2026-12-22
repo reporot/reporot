@@ -4,8 +4,8 @@ import { toPosixRelPath, type Finding } from '../protocol/index.js';
 import {
   auditRepoDocs,
   discoverSafeRepoInventory,
+  getAllowedScriptsForDoc,
   isActiveDocOrHarnessFile,
-  isPrimaryHarnessFile,
   loadRepoPackageScripts,
   parseMarkdownDocument,
   readSafeTextFile,
@@ -29,6 +29,7 @@ export interface RunFixResult {
   outputDir: string;
   actions: FixActionRecord[];
   unfixableCount: number;
+  baselineSuppressedCount?: number;
   repairPromptPath?: string;
 }
 
@@ -67,9 +68,16 @@ function assertSafeContainedOutputDir(realRepoRoot: string, dirAbs: string, labe
   if (!resolved.startsWith(rootPrefix)) {
     throw new Error(`Security guard: ${label} escapes repository root`);
   }
-  if (fs.existsSync(resolved)) {
-    const lst = fs.lstatSync(resolved);
-    if (lst.isSymbolicLink() || !lst.isDirectory()) {
+  let existingLst: fs.Stats | null = null;
+  try {
+    existingLst = fs.lstatSync(resolved);
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+  if (existingLst !== null) {
+    if (existingLst.isSymbolicLink() || !existingLst.isDirectory()) {
       throw new Error(`Security guard: refusing to use symbolic link or non-directory for ${label}`);
     }
   } else {
@@ -338,31 +346,6 @@ function rankClosestScripts(deadScript: string, available: Iterable<string>): st
     .slice(0, 6);
 }
 
-function getScopedPackageScriptsForDoc(docRelPath: string, pkgMap: PackageScriptsMap): Set<string> {
-  const out = new Set<string>();
-  const docDir = path.posix.dirname(docRelPath);
-  let cur = docDir === '.' ? '' : docDir;
-  while (true) {
-    const s = pkgMap.byDir.get(cur);
-    if (s) {
-      for (const name of s) out.add(name);
-    }
-    if (!cur || cur === '.') break;
-    const parent = path.posix.dirname(cur);
-    cur = parent === '.' ? '' : parent;
-  }
-  if (
-    out.size === 0 ||
-    pkgMap.isMonorepo ||
-    docDir === '.' ||
-    docDir === 'docs' ||
-    isPrimaryHarnessFile(docRelPath)
-  ) {
-    for (const name of pkgMap.allScriptsUnion) out.add(name);
-  }
-  return out;
-}
-
 interface HarnessDirectiveLocations {
   file: string;
   mandatedPm?: { value: string; line: number };
@@ -480,11 +463,18 @@ function describeFindingGroundTruth(params: {
 
   if (f.ruleId === 'D-01' && f.entity.startsWith('script:')) {
     const deadScript = f.entity.slice('script:'.length);
-    const scopedScripts = getScopedPackageScriptsForDoc(f.file, pkgScripts);
-    const ranked = rankClosestScripts(deadScript, scopedScripts);
+    const allowedScripts = getAllowedScriptsForDoc(f.file, pkgScripts);
+    const ranked = rankClosestScripts(deadScript, allowedScripts);
     if (ranked.length > 0) {
       const safeList = ranked.map((s) => `\`${sanitizeUntrustedPromptLiteral(s, 64)}\``).join(', ');
-      return `Script is absent from \`package.json\`. Existing \`package.json\` scripts (closest first): ${safeList}.`;
+      return `Script is absent from scoped \`package.json\`. Existing valid \`package.json\` scripts for this document (closest first): ${safeList}.`;
+    }
+    const workspaceRanked = rankClosestScripts(deadScript, pkgScripts.allScriptsUnion);
+    if (workspaceRanked.length > 0) {
+      const safeWsList = workspaceRanked
+        .map((s) => `\`${sanitizeUntrustedPromptLiteral(s, 64)}\``)
+        .join(', ');
+      return `No scripts exist in this directory's \`package.json\`; scripts defined in sibling workspace packages (require explicit \`--prefix\` / \`--filter\`): ${safeWsList}.`;
     }
     return 'Script is absent and no valid scripts are defined in `package.json`; remove or replace the dead command.';
   }
@@ -716,7 +706,19 @@ export async function runSafeFixes(params: {
       let didApply = false;
       if (params.apply) {
         const destAbs = path.join(realRepoRoot, ...targetRel.split('/'));
-        if (!fs.existsSync(destAbs)) {
+        let destExistsOrLink = false;
+        try {
+          const destLst = fs.lstatSync(destAbs);
+          if (destLst.isSymbolicLink()) {
+            throw new Error(`Security guard: refusing to overwrite symbolic link (${destAbs})`);
+          }
+          destExistsOrLink = true;
+        } catch (err: unknown) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+            throw err;
+          }
+        }
+        if (!destExistsOrLink) {
           backupPath = path.join(backupsDir, `${f.file.replace(/[^A-Za-z0-9._-]/g, '__')}.bak`);
           writeContainedNonSymlinkFile(realRepoRoot, backupPath, originalContent);
           writeContainedNonSymlinkFile(realRepoRoot, destAbs, newContent);
@@ -801,10 +803,16 @@ export async function runSafeFixes(params: {
 
   // If --apply mutated or renamed files (e.g. .cursor/rules/*.md -> .mdc with added frontmatter),
   // re-audit post-apply disk state so REPAIR_PROMPT.md cites exact surviving file paths & line numbers!
-  const effectiveFindings =
+  const postApplyReport =
     params.apply && actions.some((a) => a.applied)
-      ? (await auditRepoDocs({ repoPath: realRepoRoot, respectBaseline: true })).findings
-      : report.findings.filter((f: Finding) => !handledFingerprints.has(f.fingerprint));
+      ? await auditRepoDocs({ repoPath: realRepoRoot, respectBaseline: true })
+      : null;
+  const effectiveFindings = postApplyReport
+    ? postApplyReport.findings
+    : report.findings.filter((f: Finding) => !handledFingerprints.has(f.fingerprint));
+  const baselineSuppressedCount = postApplyReport
+    ? postApplyReport.baselineSuppressedCount
+    : report.baselineSuppressedCount;
 
   const manualFindings = effectiveFindings;
   const unfixableCount = manualFindings.length;
@@ -848,6 +856,7 @@ export async function runSafeFixes(params: {
     generatedAt: new Date().toISOString(),
     mode,
     actions,
+    baselineSuppressedCount,
     repairPromptPath: repairPromptPath ? 'reporot-fixes/REPAIR_PROMPT.md' : null,
     manualReviewFindings: manualFindings.map((f: Finding) => ({
       ruleId: f.ruleId,
@@ -868,6 +877,7 @@ export async function runSafeFixes(params: {
     outputDir,
     actions,
     unfixableCount,
+    baselineSuppressedCount,
     repairPromptPath,
   };
 }

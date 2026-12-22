@@ -128,7 +128,7 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
 
   for (const rawRel of candidateRelPaths) {
     const posixRel = toPosixRelPath(rawRel);
-    if (!posixRel || posixRel.startsWith('.claude/worktrees/')) continue;
+    if (!posixRel || posixRel.startsWith('.claude/worktrees/') || posixRel.startsWith('reporot-fixes/')) continue;
 
     // Check intermediate path segments for symlinks as well!
     const segments = posixRel.split('/');

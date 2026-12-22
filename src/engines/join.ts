@@ -15,6 +15,10 @@ export interface CausalWasteJoinReport {
   entries: ProvenCausalBurnEntry[];
   totalProvenBurnTokens: number;
   totalProvenBurnUsd: number;
+  /** Per-turn budget-deduplicated causal USD (excludes S-01..S-05 spend already allocated on the same turn). */
+  dedupedProvenBurnUsd?: number;
+  /** Exact S-06 spin-loop USD already allocated on the matched causal error turns. */
+  overlappingS06BurnUsd?: number;
   uniqueFailedCallsCount: number;
 }
 
@@ -34,6 +38,8 @@ export function computeCausalWasteJoin(params: {
       entries: [],
       totalProvenBurnTokens: 0,
       totalProvenBurnUsd: 0,
+      dedupedProvenBurnUsd: 0,
+      overlappingS06BurnUsd: 0,
       uniqueFailedCallsCount: 0,
     };
   }
@@ -117,9 +123,13 @@ export function computeCausalWasteJoin(params: {
 
   let totalProvenBurnTokens = 0;
   let totalProvenBurnUsd = 0;
+  let dedupedProvenBurnUsd = 0;
+  let overlappingS06BurnUsd = 0;
   for (const m of uniqueMatchedFailures) {
     totalProvenBurnTokens += m.wastedTokens;
     totalProvenBurnUsd += m.wastedUsd;
+    dedupedProvenBurnUsd += m.residualTurnUsd ?? m.wastedUsd;
+    overlappingS06BurnUsd += m.s06AttributedUsd ?? 0;
   }
 
   entries.sort((a, b) => b.burnedApiEqUsd - a.burnedApiEqUsd);
@@ -128,6 +138,8 @@ export function computeCausalWasteJoin(params: {
     entries,
     totalProvenBurnTokens,
     totalProvenBurnUsd: Number(totalProvenBurnUsd.toFixed(4)),
+    dedupedProvenBurnUsd: Number(dedupedProvenBurnUsd.toFixed(4)),
+    overlappingS06BurnUsd: Number(overlappingS06BurnUsd.toFixed(4)),
     uniqueFailedCallsCount: uniqueMatchedFailures.size,
   };
 }

@@ -258,7 +258,7 @@ export function loadRepoPackageScripts(inventory: RepoInventory): PackageScripts
   };
 }
 
-function getAllowedScriptsForDoc(
+export function getAllowedScriptsForDoc(
   docRelPath: string,
   pkgMap: PackageScriptsMap,
   activeCdSubdir?: string

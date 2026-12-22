@@ -22,6 +22,7 @@ import {
   buildQuotaRecoveryPlaybook,
   formatExposedContractTeaser,
   formatQuotaRecoveryPlaybook,
+  formatWindowLabel,
 } from './engines/prescriptions.js';
 import { renderForensicsSvgCard } from './card/svg.js';
 
@@ -187,7 +188,8 @@ function shouldFailCi(findings: Finding[], failOn?: 'high' | 'critical', ci?: bo
 }
 
 function printSessionSection(report: SessionForensicsReport): void {
-  console.log(`\n=== Engine 1: AI Coding Quota & Waste Forensics (${report.sinceDays}d) ===`);
+  const winLabel = formatWindowLabel(report.sinceDays);
+  console.log(`\n=== Engine 1: AI Coding Quota & Waste Forensics (${winLabel}) ===`);
   console.log(`Headline: ${report.headlineMetric}`);
   console.log(
     `Sessions matched: ${report.matchedSessionsCount} (Claude: ${report.claudeSessionsCount}, Codex: ${report.codexSessionsCount}, Turns: ${report.totalTurnsCount})`
@@ -195,7 +197,7 @@ function printSessionSection(report: SessionForensicsReport): void {
   if (report.matchedSessionsCount === 0) {
     const probed = report.readerStats.totalFilesDiscovered;
     console.log(
-      `No matching Claude Code or Codex sessions found for this repo in the last ${report.sinceDays}d (probed ${probed} local log${probed === 1 ? '' : 's'}; Engine 2 static audit runs below).`
+      `No matching Claude Code or Codex sessions found for this repo in the last ${winLabel} (probed ${probed} local log${probed === 1 ? '' : 's'}; Engine 2 static audit runs below).`
     );
     if (typeof (zlib as { createZstdDecompress?: unknown }).createZstdDecompress !== 'function') {
       console.log(
@@ -490,6 +492,11 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         console.log(
           `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
         );
+        if ((res.baselineSuppressedCount ?? 0) > 0) {
+          console.log(
+            `Note: ${res.baselineSuppressedCount} frozen finding(s) suppressed by .reporot-baseline.json.`
+          );
+        }
         if (res.unfixableCount > 0 && res.repairPromptPath) {
           console.log(
             `Feed reporot-fixes/REPAIR_PROMPT.md to Claude Code / Codex / Cursor to clean remaining ${res.unfixableCount} ${

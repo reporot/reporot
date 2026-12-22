@@ -168,6 +168,10 @@ export interface FailedToolExecution {
   errorSnippet?: string;
   wastedTokens: number;
   wastedUsd: number;
+  /** Remaining unallocated per-turn USD budget after S-01..S-05 (prevents cross-rule double counting). */
+  residualTurnUsd?: number;
+  /** Exact S-06 spin-loop USD allocated to this failed execution on this turn. */
+  s06AttributedUsd?: number;
 }
 
 export interface S01Breakdown {
@@ -1075,11 +1079,24 @@ export function createSessionForensicsAccumulator(params: {
 
       // --- Rule S-06: Error Spin Loops & Long-Session Degradation + Causal Join Attribution ---
       if (pendingErrorsForNextUsage.length > 0) {
+        const errCount = pendingErrorsForNextUsage.length;
         const perErrTokens = Math.max(
           500,
-          Math.round((ev.usage.inputTokens + ev.usage.outputTokens + Math.min(4_000, ev.usage.cacheReadInputTokens)) / pendingErrorsForNextUsage.length)
+          Math.round(
+            (ev.usage.inputTokens +
+              ev.usage.outputTokens +
+              Math.min(4_000, ev.usage.cacheReadInputTokens)) /
+              errCount
+          )
         );
-        const perErrUsd = turnUsd / pendingErrorsForNextUsage.length;
+        const perErrUsd = turnUsd / errCount;
+        const perErrResidualUsd = Math.max(0, remainingTurnWasteBudgetUsd) / errCount;
+        let turnS06CreditedUsd = 0;
+        if (consecutiveErrorTurns >= 2) {
+          const spinTokens = Math.round(turnTotalInput * 0.5 + ev.usage.outputTokens);
+          turnS06CreditedUsd = allocateWaste('S-06', spinTokens, turnUsd * 0.6, 1);
+        }
+        const perErrS06Usd = turnS06CreditedUsd / errCount;
         for (const errItem of pendingErrorsForNextUsage) {
           if (failedToolExecutions.length < MAX_RETAINED_FAILED_TOOL_EXECUTIONS) {
             failedToolExecutions.push({
@@ -1091,12 +1108,10 @@ export function createSessionForensicsAccumulator(params: {
               errorSnippet: errItem.errorSnippet,
               wastedTokens: perErrTokens,
               wastedUsd: perErrUsd,
+              residualTurnUsd: perErrResidualUsd,
+              s06AttributedUsd: perErrS06Usd,
             });
           }
-        }
-        if (consecutiveErrorTurns >= 2) {
-          const spinTokens = Math.round(turnTotalInput * 0.5 + ev.usage.outputTokens);
-          allocateWaste('S-06', spinTokens, turnUsd * 0.6, 1);
         }
         pendingErrorsForNextUsage = [];
       } else if (sessionTurnIndex > 40 && turnTotalInput > 100_000) {
@@ -1197,11 +1212,11 @@ export function createSessionForensicsAccumulator(params: {
       }
     }
 
-    // Finalize S-01 counterfactual 1h TTL recommendation
+    // Finalize S-01 counterfactual 1h TTL recommendation (require >= $0.01 net gain to avoid +$0.00 tips)
     s01Detail.netSubagent1hCounterfactualSavingsUsd = Number(
       (subagent1hSavedGrossUsd - subagent1hExtraWriteCostUsd).toFixed(4)
     );
-    s01Detail.recommendSubagent1hTtl = s01Detail.netSubagent1hCounterfactualSavingsUsd > 0;
+    s01Detail.recommendSubagent1hTtl = s01Detail.netSubagent1hCounterfactualSavingsUsd >= 0.01;
     if (s01Detail.subagent5mCliffCount > 0) {
       rules['S-01'].details.push(
         `Subagent 5m Cliff: ${s01Detail.subagent5mCliffCount} hits ($${s01Detail.subagent5mCliffUsd.toFixed(2)})`

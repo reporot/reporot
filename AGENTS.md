@@ -17,7 +17,7 @@ npm run benchmark
 
 - `src/protocol/index.ts` — Shared `Finding` schema, rule IDs (`S-01..S-06`, `D-01..D-11`, `C-01..C-04`), `.reporot-baseline.json` format, and the line-number-free quadruple ratchet fingerprint (`sha256(ruleId|posixRelDocPath|nearestHeadingSlug|canonicalEntity|ordinalWithinHeading).slice(0, 16)`).
 - `src/engines/session/worktree.ts` — Cross-platform path canonicalizer (Windows `\\?\`, PowerShell, Git Bash, WSL `/mnt/<drive>/`) and zero-subprocess `resolveGitCommonDirFs` worktree resolver.
-- `src/engines/session/reader.ts` — 3-stage streaming JSONL reader (`mtime` filter -> 4096-byte header `cwd` check -> 64KB chunked scanner bypassing full `JSON.parse` on lines `> 262,144` bytes to keep Peak RSS `< 64MB`).
+- `src/engines/session/reader.ts` — 3-stage streaming JSONL reader (`mtime` filter -> 4096-byte header `cwd` check -> 64KB chunked scanner bypassing full `JSON.parse` on lines `> 262,144` bytes for `O(1)` bounded memory on multi-GB logs).
 - `src/engines/session/forensics.ts` — Engine 1 quota and preventable waste rules (`S-01`..`S-06`), Claude Ultra weekly quota switch, and Codex native `rate_limits.primary.used_percent` tracking.
 - `src/engines/docs/scanner.ts` — Safe file discovery (`git ls-files -z`), `fs.lstat` anti-symlink enforcement, `< 1MB` / NUL-byte binary guards, and `O(N)` Markdown parser.
 - `src/engines/docs/tombstone.ts` — 200-commit `--min-parents=1` tombstone symbol index with shallow-clone safeguard.

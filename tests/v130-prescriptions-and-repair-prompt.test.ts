@@ -13,6 +13,8 @@ import {
   computeCausalWasteJoin,
   formatExposedContractTeaser,
   formatQuotaRecoveryPlaybook,
+  formatWindowLabel,
+  runInitCi,
   runSafeFixes,
   sanitizeUntrustedPromptLiteral,
   scanRepoSessions,
@@ -707,4 +709,225 @@ test('v1.3.0 Site #6: Landing page hero Recovery Playbook math, 3-Step Value Bri
   assert.match(css, /\.roi-strip\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /@media\s*\(max-width:\s*920px\)[\s\S]*?\.roi-strip\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /\.badge\s*\{[\s\S]*?max-width:\s*100%/);
+  assert.match(css, /table\s*\{[\s\S]*?min-width:\s*520px/);
+});
+
+test('v1.3.0 Red-Team Regressions #7: Monotonic S-01 1h math, per-turn S-05/Causal conservation, monorepo D-01 ground truth, dangling symlinks, million-symbol teaser & sub-day windows', async () => {
+  // 1. [LOW-1] Sub-day window label formatting (15m, 5h, 14d, 30d)
+  assert.equal(formatWindowLabel(15 / 1440), '15m');
+  assert.equal(formatWindowLabel(5 / 24), '5h');
+  assert.equal(formatWindowLabel(14), '14d');
+  assert.equal(formatWindowLabel(30), '30d');
+
+  // 2. [MEDIUM-1] Million-symbol monorepo teaser NEVER reaches >= 100 columns
+  const hugeTeaser = formatExposedContractTeaser(
+    {
+      exportedSymbolsCount: 250_000,
+      docReferencedSymbolsCount: 45_000,
+      envVarsCount: 12_500,
+      cliFlagsAndRoutesCount: 18_900,
+      typedSchemaFieldsCount: 95_000,
+    },
+    { docsFindingsCount: 0 }
+  );
+  const hugeLines = hugeTeaser.split('\n');
+  assert.equal(hugeLines.length, 4);
+  for (const line of hugeLines) {
+    assert.ok(line.length < 100, `Expected <100 cols on huge monorepo teaser, got ${line.length}: ${line}`);
+  }
+
+  // 3. [HIGH-1] Monotonicity & continuity of S-01 subagent recoverable USD across net = -0.05, +0.004, +0.05, +6.00 (never vanishes, never jumps 200x, no +$0.00 tip!)
+  const root = createTempDir('reporot-v130-rt-');
+  const repoDir = path.join(root, 'mono');
+  const claudeDir = path.join(root, 'claude');
+  const codexDir = path.join(root, 'codex');
+  fs.mkdirSync(path.join(repoDir, 'packages', 'app-a'), { recursive: true });
+  fs.mkdirSync(path.join(repoDir, 'packages', 'app-b'), { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'projects', 'mono-slug'), { recursive: true });
+  fs.mkdirSync(path.join(codexDir, 'sessions'), { recursive: true });
+
+  try {
+    initGitRepo(repoDir);
+    const baseSession = await scanRepoSessions({
+      repoPath: repoDir,
+      claudeConfigDir: claudeDir,
+      codexHomeDir: codexDir,
+      sinceDays: 30,
+    });
+
+    const evalS01Recoverable = (net1h: number) => {
+      const syntheticSession = {
+        ...baseSession,
+        matchedSessionsCount: 1,
+        claudeSessionsCount: 1,
+        totalTurnsCount: 2,
+        totalComputeApiEqUsd: 20,
+        preventableWasteApiEqUsd: 10,
+        rules: {
+          ...baseSession.rules,
+          'S-01': { ...baseSession.rules['S-01'], wastedApiEqUsd: 10, occurrences: 2 },
+        },
+        s01Detail: {
+          ...baseSession.s01Detail,
+          subagent5mCliffCount: 2,
+          subagent5mCliffUsd: 10,
+          netSubagent1hCounterfactualSavingsUsd: net1h,
+          recommendSubagent1hTtl: net1h >= 0.01,
+        },
+      };
+      const pb = buildQuotaRecoveryPlaybook({ session: syntheticSession });
+      assert.equal(pb.prescriptions.length, 1, `S-01 ($10) must never vanish at net1h=${net1h}`);
+      assert.ok(!pb.prescriptions[0].action.includes('+$0.00'), `Must never print +$0.00 at net1h=${net1h}`);
+      return pb.prescriptions[0].recoverableUsd;
+    };
+
+    const rNeg = evalS01Recoverable(-0.05);
+    const rTiny = evalS01Recoverable(0.004);
+    const rSmallPos = evalS01Recoverable(0.05);
+    const rStrongPos = evalS01Recoverable(6.0);
+    assert.ok(
+      rNeg <= rTiny && rTiny <= rSmallPos && rSmallPos < rStrongPos && rStrongPos < 10,
+      `Expected monotonic non-decreasing S-01 recovery < $10: got [${rNeg}, ${rTiny}, ${rSmallPos}, ${rStrongPos}]`
+    );
+    assert.ok(Math.abs(rSmallPos - rNeg) < 0.1, `Expected smooth continuity across 0: ${rNeg} vs ${rSmallPos}`);
+
+    // 4. [HIGH-2] Per-turn conservation: Clean Turn 1 ($1.00) must NOT subsidize Turn 2 ($1.00 with $0.70 S-05 + failed D-01 Bash call)!
+    const nowMs = Date.now();
+    const t0 = nowMs - 600_000;
+    fs.writeFileSync(
+      path.join(repoDir, 'package.json'),
+      JSON.stringify({ name: 'mono-root', workspaces: ['packages/*'], scripts: { build: 'tsc' } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'packages', 'app-a', 'package.json'),
+      JSON.stringify({ name: 'app-a', scripts: { 'test:unit': 'node --test' } }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'packages', 'app-b', 'package.json'),
+      JSON.stringify({ name: 'app-b', scripts: { 'test:e2e': 'playwright test' } }),
+      'utf8'
+    );
+    // Secondary doc in app-a referencing `npm run test:e2e` (defined ONLY in app-b -> D-01 in app-a!)
+    fs.writeFileSync(
+      path.join(repoDir, 'packages', 'app-a', 'README.md'),
+      '# App A\n\nRun `npm run test:e2e` locally.\n',
+      'utf8'
+    );
+
+    const twoTurnLog = [
+      // Turn 1: Clean heavy productive turn + emits giant tool call whose result arrives before Turn 2
+      {
+        type: 'assistant',
+        sessionId: 'sess-conserv',
+        cwd: repoDir,
+        timestamp: new Date(t0).toISOString(),
+        message: {
+          id: 'c1',
+          model: 'claude-opus-4',
+          usage: {
+            input_tokens: 50_000,
+            output_tokens: 2_000,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          content: [
+            { type: 'tool_use', id: 'tu_giant', name: 'Bash', input: { command: 'git diff' } },
+            { type: 'tool_use', id: 'tu_dead', name: 'Bash', input: { command: 'npm run test:e2e' } },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        sessionId: 'sess-conserv',
+        cwd: repoDir,
+        timestamp: new Date(t0 + 2_000).toISOString(),
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 'tu_giant', content: 'X'.repeat(142_000), is_error: false },
+            { type: 'tool_result', tool_use_id: 'tu_dead', content: 'Missing script: test:e2e', is_error: true },
+          ],
+        },
+      },
+      // Turn 2: Smaller turn where S-05 claims ~70% of Turn 2's USD AND dead script error is attributed to Turn 2
+      {
+        type: 'assistant',
+        sessionId: 'sess-conserv',
+        cwd: repoDir,
+        timestamp: new Date(t0 + 10_000).toISOString(),
+        message: {
+          id: 'c2',
+          model: 'claude-opus-4',
+          usage: {
+            input_tokens: 0,
+            output_tokens: 300,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 35_000,
+          },
+          content: [{ type: 'text', text: 'Checking error.' }],
+        },
+      },
+    ];
+    fs.writeFileSync(
+      path.join(claudeDir, 'projects', 'mono-slug', 'conserv.jsonl'),
+      twoTurnLog.map((e) => JSON.stringify(e)).join('\n') + '\n',
+      'utf8'
+    );
+
+    const conservSession = await scanRepoSessions({
+      repoPath: repoDir,
+      claudeConfigDir: claudeDir,
+      codexHomeDir: codexDir,
+      nowMs,
+      sinceDays: 30,
+    });
+    const conservDocs = await auditRepoDocs({ repoPath: repoDir, respectBaseline: false });
+    const conservJoin = computeCausalWasteJoin({
+      findings: conservDocs.findings,
+      failedToolExecutions: conservSession.failedToolExecutions,
+    });
+    const conservPlaybook = buildQuotaRecoveryPlaybook({
+      session: conservSession,
+      docs: conservDocs,
+      causalJoin: conservJoin,
+    });
+
+    // Turn 2 total USD = (35000 * 1.5 + 300 * 75) / 1e6 = (52500 + 22500) / 1e6 = $0.075 (8 cents rounded); Turn 1 had $0 waste!
+    // Playbook total recoverable USD MUST NOT exceed Turn 2's total USD ($0.08)!
+    assert.ok(
+      conservPlaybook.totalRecoverableUsd <= 0.08,
+      `Per-turn double-count detected! Expected <= $0.08 (Turn 2 total spend), got $${conservPlaybook.totalRecoverableUsd}`
+    );
+
+    // 5. [HIGH-3] Monorepo secondary doc `packages/app-a/README.md` REPAIR_PROMPT.md must NOT list sibling `test:e2e` as valid local script!
+    const fixRes = await runSafeFixes({ repoPath: repoDir, apply: false });
+    assert.ok(fixRes.repairPromptPath);
+    const repairMd = fs.readFileSync(fixRes.repairPromptPath!, 'utf8');
+    assert.ok(repairMd.includes('"test:unit"'), `Expected app-a script test:unit in:\n${repairMd}`);
+    assert.ok(
+      !repairMd.includes('scripts for this document (closest first): `"test:e2e"`'),
+      `Monorepo ground truth must not self-contradict by suggesting sibling-only test:e2e:\n${repairMd}`
+    );
+
+    // 6. [MEDIUM-3] Dangling symlink `reporot-fixes -> /nonexistent/outside` throws Security guard (not raw EEXIST!)
+    fs.rmSync(path.join(repoDir, 'reporot-fixes'), { recursive: true, force: true });
+    fs.symlinkSync(path.join(root, 'does-not-exist-yet', 'escape'), path.join(repoDir, 'reporot-fixes'));
+    await assert.rejects(
+      () => runSafeFixes({ repoPath: repoDir, apply: false }),
+      /Security guard: refusing to use symbolic link/
+    );
+    fs.rmSync(path.join(repoDir, 'reporot-fixes'), { recursive: true, force: true });
+
+    // 7. [MEDIUM-4] Baseline suppression count surfaced transparently in runSafeFixes & CLI `fix`
+    await runInitCi(repoDir);
+    const { stdout: baselinedFixOut } = await execFileAsync(process.execPath, [
+      CLI_DIST_PATH,
+      'fix',
+      repoDir,
+    ]);
+    assert.match(baselinedFixOut, /Note: 1 frozen finding\(s\) suppressed by \.reporot-baseline\.json\./);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
