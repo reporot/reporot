@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   isLineIgnoredByComment,
@@ -108,6 +109,13 @@ const BUILTIN_PM_SUBCOMMANDS = new Set([
   'ping',
   'sbom',
   'signatures',
+  'self-update',
+  'setup',
+  'patch-remove',
+  'cat-index',
+  'cat-file',
+  'find-hash',
+  'server',
 ]);
 
 const COMMON_CLI_BINS = new Set([
@@ -159,10 +167,10 @@ const SHELL_FENCE_LANGS = new Set([
 ]);
 
 const GENERATED_OUTPUT_LINE_RE =
-  /\b(?:written to|writes? to|outputs? to|generates?|generated at|generated in|generated into|emits? to|emitted to|saves? to|saved to|bundles? to|compiles? to|packs? to)\b/i;
+  /\b(?:written to|writes? to|outputs? to|generates?|generated at|generated in|generated into|emits? to|emitted to|saves? to|saved to|bundles? to|compiles? to|packs? to|copies\s+\S+\s+to)\b|\b(?:create|creating)\s+(?:a\s+)?(?:new\s+)?(?:[A-Za-z0-9_-]+\s+){0,2}(?:file\s*(?:at|:)?\s*)?`/i;
 
 const GITIGNORE_OR_CONDITIONAL_PATH_LINE_RE =
-  /(?:^|[^\w])\.gitignore\b|\bgitignored\b|\bwhen\s+(?:already\s+)?in(?:side)?\b/i;
+  /(?:^|[^\w])\.gitignore\b|\bgitignored\b|\bwhen\s+(?:already\s+)?in(?:side)?\b|\b(?:if|where|when)\s+present\b|\bis\s+rejected\b|\bnot\s+included\s+in\b|~\/\.cursor\//i;
 
 const GENERATED_PATH_PREFIX_RE =
   /^(?:\.\/)?(?:dist|build|out|target|coverage|\.next|\.nuxt|\.turbo|node_modules|vendor|reporot-fixes)\//i;
@@ -293,12 +301,21 @@ export function getAllowedScriptsForDoc(
     }
   }
 
-  // If root/docs/primary-harness doc in a monorepo (or hybrid repo with no root package.json)
+  // If root/docs/primary-harness/.agents/.claude/.github doc in a monorepo (or hybrid repo with no root package.json)
   // references workspace/child scripts, include workspace union
   const hasRootPkg = pkgMap.byDir.has('');
   if (
     (pkgMap.isMonorepo || (!hasRootPkg && pkgMap.byDir.size >= 1)) &&
-    (docDir === '.' || docDir === 'docs' || isPrimaryHarnessFile(docRelPath))
+    (docDir === '.' ||
+      docDir === 'docs' ||
+      docDir.startsWith('docs/') ||
+      docDir === '.agents' ||
+      docDir.startsWith('.agents/') ||
+      docDir === '.claude' ||
+      docDir.startsWith('.claude/') ||
+      docDir === '.github' ||
+      docDir.startsWith('.github/') ||
+      isPrimaryHarnessFile(docRelPath))
   ) {
     for (const s of pkgMap.allScriptsUnion) allowed.add(s);
   }
@@ -371,6 +388,14 @@ function extractCommandSlotScripts(
         prefixOverride = flag.slice(flag.indexOf('=') + 1);
         idx++;
       } else if (
+        flag === '-r' ||
+        flag === '--recursive' ||
+        flag === '--workspaces' ||
+        flag === '-ws'
+      ) {
+        prefixOverride = '__ALL_WORKSPACES__';
+        idx++;
+      } else if (
         (flag === '--filter' || flag === '-F' || flag === '--workspace' || flag === '-w') &&
         idx + 1 < tokens.length
       ) {
@@ -387,8 +412,37 @@ function extractCommandSlotScripts(
     if (idx >= tokens.length) continue;
     const sub = tokens[idx];
 
+    // Check trailing workspace/prefix flags after subcommand (e.g. `npm run ensure-stats --workspace site`)
+    for (let tIdx = idx + 1; tIdx < tokens.length; tIdx++) {
+      const tf = tokens[tIdx];
+      if (
+        (tf === '--workspace' || tf === '-w' || tf === '--filter' || tf === '-F') &&
+        tIdx + 1 < tokens.length
+      ) {
+        prefixOverride = '__ALL_WORKSPACES__';
+      } else if (
+        /^(?:--workspace|-w|--filter|-F)=/.test(tf) ||
+        tf === '--workspaces' ||
+        tf === '-ws'
+      ) {
+        prefixOverride = '__ALL_WORKSPACES__';
+      } else if ((tf === '--prefix' || tf === '-C' || tf === '--cwd') && tIdx + 1 < tokens.length) {
+        prefixOverride = tokens[tIdx + 1];
+      } else if (/^(?:--prefix|--cwd|-C)=(.+)$/.test(tf)) {
+        prefixOverride = tf.slice(tf.indexOf('=') + 1);
+      }
+    }
+
     if (sub === 'run' || sub === 'run-script') {
       const script = tokens[idx + 1];
+      // `bun run server.ts` or `bun run ./script.ts` executes a file directly, not a package.json script
+      if (
+        pm === 'bun' &&
+        script &&
+        (/\.(?:[cm]?[jt]sx?|sh)$/i.test(script) || script.includes('/'))
+      ) {
+        continue;
+      }
       if (
         script &&
         !script.startsWith('-') &&
@@ -437,10 +491,45 @@ export function stripPathLineAnchor(raw: string): string {
     .replace(/\/+$/, '');
 }
 
+const DOC_SITE_ROOT_PREFIXES = [
+  'site',
+  'site/docs',
+  'site/static',
+  'docs',
+  'docs/docs',
+  'docs/public',
+  'docs/src/content/docs',
+  'website',
+  'website/docs',
+  'website/public',
+  'website/client/src',
+  'website/client/src/en',
+  'website/client/src/public',
+];
+
+function isSafeContainedSymlinkTarget(relCandidate: string, inventory: RepoInventory): boolean {
+  if (!inventory.realRepoRoot || !relCandidate) return false;
+  try {
+    const absCandidate = path.join(inventory.realRepoRoot, ...relCandidate.split('/'));
+    const resolvedReal = fs.realpathSync.native(absCandidate);
+    const rootPrefix = inventory.realRepoRoot.endsWith(path.sep)
+      ? inventory.realRepoRoot
+      : inventory.realRepoRoot + path.sep;
+    if (resolvedReal !== inventory.realRepoRoot && !resolvedReal.startsWith(rootPrefix)) {
+      return false;
+    }
+    const relToReal = toPosixRelPath(path.relative(inventory.realRepoRoot, resolvedReal));
+    return inventory.allFilesSet.has(relToReal) || inventory.allDirsSet.has(relToReal);
+  } catch {
+    return false;
+  }
+}
+
 function doesRepoPathExist(
   rawCandidate: string,
   docRelPath: string,
-  inventory: RepoInventory
+  inventory: RepoInventory,
+  sameLineDirs?: string[]
 ): boolean {
   const cleaned = stripPathLineAnchor(rawCandidate);
   const docDir = path.posix.dirname(docRelPath);
@@ -454,9 +543,22 @@ function doesRepoPathExist(
     candidates.add(toPosixRelPath(cleaned));
   } else if (cleaned.startsWith('/')) {
     const stripped = toPosixRelPath(cleaned);
-    candidates.add(stripped);
-    candidates.add(toPosixRelPath(path.posix.join('site', stripped)));
-    candidates.add(toPosixRelPath(path.posix.join('site', stripped, 'index.html')));
+    const slugVariants = [stripped];
+    const firstSlash = stripped.indexOf('/');
+    const repoBaseName = path.basename(inventory.repoRoot || '').toLowerCase();
+    if (firstSlash > 0) {
+      const firstSeg = stripped.slice(0, firstSlash).toLowerCase();
+      if (firstSeg === repoBaseName) {
+        slugVariants.push(stripped.slice(firstSlash + 1));
+      }
+    }
+    for (const sv of slugVariants) {
+      if (!sv) return true;
+      candidates.add(sv);
+      for (const prefix of DOC_SITE_ROOT_PREFIXES) {
+        candidates.add(toPosixRelPath(path.posix.join(prefix, sv)));
+      }
+    }
   } else {
     // Walk all ancestor directories from docDir up to repo root ('') so monorepo sub-services & skills resolve cleanly
     let anc = docDir === '.' ? '' : docDir;
@@ -467,14 +569,32 @@ function doesRepoPathExist(
       const parent = path.posix.dirname(anc);
       anc = parent === '.' ? '' : parent;
     }
+    if (sameLineDirs && sameLineDirs.length > 0) {
+      for (const sDir of sameLineDirs) {
+        candidates.add(toPosixRelPath(path.posix.normalize(path.posix.join(sDir, cleaned))));
+        if (docDir && docDir !== '.') {
+          candidates.add(
+            toPosixRelPath(path.posix.normalize(path.posix.join(docDir, sDir, cleaned)))
+          );
+        }
+      }
+    }
   }
 
   for (const c of candidates) {
     if (!c) return true;
-    if (inventory.allFilesSet.has(c) || inventory.allDirsSet.has(c)) {
+    if (
+      inventory.allFilesSet.has(c) ||
+      inventory.allDirsSet.has(c) ||
+      inventory.allFilesSet.has(`${c}/index.html`) ||
+      inventory.allFilesSet.has(`${c}/index.md`) ||
+      inventory.allFilesSet.has(`${c}/index.mdx`) ||
+      inventory.allFilesSet.has(`${c}.md`) ||
+      inventory.allFilesSet.has(`${c}.mdx`)
+    ) {
       return true;
     }
-    if (inventory.allFilesSet.has(`${c}/index.html`) || inventory.allFilesSet.has(`${c}.md`)) {
+    if (isSafeContainedSymlinkTarget(c, inventory)) {
       return true;
     }
   }
@@ -540,8 +660,14 @@ function isCandidateExplicitRepoPath(token: string, inventory: RepoInventory): b
     return false;
   }
   // Skip wildcards, templates, placeholders, ranges, date/ID masks
-  if (/[*?<>{}\[\]$`|]|\.\.\.|1\.x|x\.y|<|>/.test(token)) return false;
-  if (/(?:^|\/)(?:example|sample|your-|my-|path\/to|foo\/bar)/i.test(token)) return false;
+  if (/[*?<>{}\[\]$`|()]|\.\.\.|1\.x|x\.y|<|>/.test(token)) return false;
+  if (
+    /(?:^|\/)(?:example|sample|your[-_]|my[-_]|myplugin|path\/to|foo\/bar|NNNN[-_]|configXx)/i.test(
+      token
+    )
+  ) {
+    return false;
+  }
   if (
     /(?:^|[^A-Za-z0-9])(?:YYYY(?:[-_]?MM(?:[-_]?DD)?)?|HHMM(?:SS)?|XXXX)(?:[^A-Za-z0-9]|$)|YYYYMMDD|HHMM/i.test(
       token
@@ -934,7 +1060,18 @@ export function auditSingleDocument(params: {
         let m: RegExpExecArray | null;
         while ((m = identRe.exec(ln.raw)) !== null) {
           const sym = m[1];
-          if (tombstone.extinctDeletedSymbols.has(sym) && !reportedTombstonesInDoc.has(`${ln.headingSlug}:${sym}`)) {
+          if (
+            tombstone.extinctDeletedSymbols.has(sym) &&
+            !reportedTombstonesInDoc.has(`${ln.headingSlug}:${sym}`)
+          ) {
+            // Skip self-contained tutorial declarations inside fenced code blocks (e.g. `export const useTheme = ...` or `defaultTheme?: Theme`)
+            const selfDeclRe = new RegExp(
+              `(?:\\b(?:export|const|let|var|function|class|interface|type)\\s+${sym}\\b|^\\s*${sym}\\s*\\??\\s*:)`,
+              'm'
+            );
+            if (selfDeclRe.test(doc.rawText)) {
+              continue;
+            }
             reportedTombstonesInDoc.add(`${ln.headingSlug}:${sym}`);
             pushFinding(
               'D-02',
@@ -959,6 +1096,21 @@ export function auditSingleDocument(params: {
     let codeMatch: RegExpExecArray | null;
     const lineHasGeneratedVerb = GENERATED_OUTPUT_LINE_RE.test(ln.raw);
     const lineHasGitignoreOrConditionalPath = GITIGNORE_OR_CONDITIONAL_PATH_LINE_RE.test(ln.raw);
+    const docDirForSameLine = path.posix.dirname(doc.relPath);
+    const sameLineDirs: string[] = [];
+    for (const dm of ln.raw.matchAll(/`([^`\s]+)`/g)) {
+      const dCand = toPosixRelPath(dm[1].replace(/\/+$/, ''));
+      if (!dCand) continue;
+      if (inventory.allDirsSet.has(dCand)) {
+        sameLineDirs.push(dCand);
+      } else if (
+        docDirForSameLine &&
+        docDirForSameLine !== '.' &&
+        inventory.allDirsSet.has(toPosixRelPath(path.posix.join(docDirForSameLine, dCand)))
+      ) {
+        sameLineDirs.push(toPosixRelPath(path.posix.join(docDirForSameLine, dCand)));
+      }
+    }
 
     while ((codeMatch = inlineCodeRe.exec(ln.raw)) !== null) {
       const span = codeMatch[1].trim();
@@ -999,12 +1151,23 @@ export function auditSingleDocument(params: {
 
       // D-01: Explicit repo-relative file path inside backticks (e.g. `src/auth/legacyGuard.ts`)
       if (!lineHasGeneratedVerb && isCandidateExplicitRepoPath(span, inventory)) {
+        // Skip inline code span when it is the label of an external HTTP(S) Markdown link (e.g. [`packages/sdk-go/package.json`](https://github.com/.../blob/v4-go/...))
+        const afterIdx = (codeMatch.index ?? 0) + codeMatch[0].length;
+        const beforeChar = (codeMatch.index ?? 0) > 0 ? ln.raw[(codeMatch.index ?? 0) - 1] : '';
+        if (beforeChar === '[' && /^\s*\]\(\s*https?:\/\//i.test(ln.raw.slice(afterIdx))) {
+          continue;
+        }
+        // Skip illustrative example clauses directly preceding the span ("such as `src/client.ts#L10`", "e.g., `src/foo.ts`")
+        const prefixBeforeSpan = ln.raw.slice(0, codeMatch.index ?? 0);
+        if (/(?:\bsuch\s+as|\be\.g\.|\bfor\s+example)\s*,?\s*$/i.test(prefixBeforeSpan)) {
+          continue;
+        }
         // Patch 3: Template repo auto-denoising
         if (inventory.isTemplateRepo && /template|scaffold|skeleton/i.test(span)) {
           continue;
         }
         const cleanRel = toPosixRelPath(stripPathLineAnchor(span));
-        if (!doesRepoPathExist(span, doc.relPath, inventory)) {
+        if (!doesRepoPathExist(span, doc.relPath, inventory, sameLineDirs)) {
           // D-08a check first if pointing into archive
           if (primaryHarness && /(?:^|\/)(?:archive|archived|deprecated|obsolete)\//i.test(span)) {
             pushFinding(

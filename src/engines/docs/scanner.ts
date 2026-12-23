@@ -565,7 +565,7 @@ export function isActiveDocOrHarnessFile(relPath: string): boolean {
   ) {
     return false;
   }
-  if (/(?:^|\/)(?:archive|archived|deprecated|history|fixtures|__fixtures__)\//i.test(relPath)) {
+  if (/(?:^|\/)(?:archive|archived|deprecated|history|fixtures|__fixtures__|vendor)\//i.test(relPath)) {
     return false;
   }
   if (/(?:^|\/)(?:\.scratch|\.opencode)\//i.test(relPath)) {
@@ -576,7 +576,11 @@ export function isActiveDocOrHarnessFile(relPath: string): boolean {
     return false;
   }
   const base = path.posix.basename(relPath);
-  if (/^(?:CHANGELOG\.md|THIRD_PARTY_NOTICES\.md|LICENSE(?:\.md)?)$/i.test(base)) {
+  if (
+    /^(?:CHANGELOG\.md|THIRD_PARTY_NOTICES\.md|LICENSE(?:\.md)?|MIGRATION\.md|UPGRADING\.md|.*-migration\.md)$/i.test(
+      base
+    )
+  ) {
     return false;
   }
 
