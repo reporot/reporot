@@ -262,7 +262,7 @@ export function buildBaselineFile(findings: Finding[], nowIso = new Date().toISO
   entries.sort((a, b) => a.fingerprint.localeCompare(b.fingerprint));
   return {
     schemaVersion: 1,
-    generatedBy: 'reporot@1.2.0',
+    generatedBy: 'reporot@1.3.0',
     createdAt: nowIso,
     entries,
   };

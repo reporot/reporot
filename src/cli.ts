@@ -339,7 +339,7 @@ function printCausalSection(join: CausalWasteJoinReport): void {
 }
 
 function printHelp(): void {
-  console.log(`RepoRot v1.2.1 — Stop AI Harness Rot & Stale Repo Contracts.
+  console.log(`RepoRot v1.3.0 — Stop AI Harness Rot & Stale Repo Contracts.
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
@@ -399,7 +399,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     return 0;
   }
   if (args.subcommand === 'version') {
-    console.log('1.2.1');
+    console.log('1.3.0');
     return 0;
   }
 

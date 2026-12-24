@@ -174,7 +174,7 @@ test('v1.2.1 A-6: D-11 suggestion never recommends symlinks, >=200% Codex quota 
 
     // 3. CLI --version prints 1.2.1, 0-session cold start avoids awkward "~0% peak 5h block", and 4-line contract teaser stays <100 cols without duplicate "(reporot.com)"
     const { stdout: verOut } = await execFileAsync(process.execPath, [CLI_DIST_PATH, '--version']);
-    assert.equal(verOut.trim(), '1.2.1');
+    assert.equal(verOut.trim(), '1.3.0');
 
     fs.writeFileSync(path.join(repoDir, 'src.ts'), 'export const SINGLE_VAR = process.env.ONLY_ONE_VAR;\n', 'utf8');
     const { stdout: zeroSessOut } = await execFileAsync(process.execPath, [CLI_DIST_PATH, repoDir], {
