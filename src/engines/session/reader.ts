@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Transform } from 'node:stream';
 import zlib from 'node:zlib';
+import { openReadNoFollowAsync } from '../../protocol/index.js';
 import { doesCwdBelongToRepo, type RepoAttributionTarget } from './worktree.js';
 
 export type AgentKind = 'claude' | 'codex' | 'cline' | 'roo';
@@ -687,10 +688,20 @@ async function probeZstdHeaderCwd(
   sharedHeaderBuf: Buffer
 ): Promise<string | null> {
   if (typeof createZstdDecompressFn !== 'function') return null;
+  const opened = await openReadNoFollowAsync(filePath);
+  if (!opened) return null;
+
+  let fileStream: fs.ReadStream;
+  try {
+    fileStream = opened.fh.createReadStream({ highWaterMark: 16_384, autoClose: true });
+  } catch {
+    await opened.fh.close().catch(() => {});
+    return null;
+  }
+
   return new Promise<string | null>((resolve) => {
     let settled = false;
     let filled = 0;
-    const fileStream = fs.createReadStream(filePath, { highWaterMark: 16_384 });
     const decompressor = createZstdDecompressFn();
 
     const finish = (cwd: string | null) => {
@@ -987,10 +998,19 @@ export async function readRepoSessionsStreaming(params: {
         stats,
       });
 
-      // Step 3: Stream decompressed chunks through identical line/oversized state machine
-      const fileStream = fs.createReadStream(item.filePath, {
-        highWaterMark: STREAM_CHUNK_BYTES,
-      });
+      // Step 3: Stream decompressed chunks through identical line/oversized state machine (O_NOFOLLOW)
+      const openedZst = await openReadNoFollowAsync(item.filePath);
+      if (!openedZst) continue;
+      let fileStream: fs.ReadStream;
+      try {
+        fileStream = openedZst.fh.createReadStream({
+          highWaterMark: STREAM_CHUNK_BYTES,
+          autoClose: true,
+        });
+      } catch {
+        await openedZst.fh.close().catch(() => {});
+        continue;
+      }
       const decompressor = createZstdDecompressFn();
       fileStream.on('error', (err) => decompressor.destroy(err));
       fileStream.pipe(decompressor);
@@ -1030,7 +1050,9 @@ export async function readRepoSessionsStreaming(params: {
       continue;
     }
 
-    const fd = await fs.promises.open(item.filePath, 'r');
+    const opened = await openReadNoFollowAsync(item.filePath);
+    if (!opened) continue;
+    const fd = opened.fh;
     try {
       // Step 2: Read ONLY first 64KB to verify repo ownership
       const { bytesRead: headerBytes } = await fd.read(sharedHeaderBuf, 0, HEADER_PROBE_BYTES, 0);

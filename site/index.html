@@ -85,16 +85,16 @@
         </p>
 
         <div class="hero-actions">
+          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 One-Time <span style="opacity:0.8; font-weight:500;">(Unlimited Seats · reg. $149)</span></a>
           <button class="btn btn-secondary" type="button" data-copy-literal="npx reporot" title="Copy free MIT CLI command" style="border-color: var(--accent-border);">
             <span class="t-dim">$</span><span class="t-green">npx reporot</span><span class="t-dim">· Copy ($0 MIT)</span>
           </button>
-          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(reg. $79)</span></a>
-          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 <span style="opacity:0.72; font-weight:500;">(reg. $149)</span></a>
+          <a class="btn btn-secondary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(Personal User · reg. $79)</span></a>
           <a class="btn btn-secondary" href="/portal">License Portal</a>
         </div>
         <p class="section-sub" style="margin-top: -0.5rem; margin-bottom: 1.5rem;">
-          <span class="badge badge-accent">Launch Early Bird · 38% OFF Auto-Applied</span>
-          First 50 perpetual CI licenses: <code>EARLYBIRD</code> auto-applies at checkout (<strong>$48.98</strong> Indie · <strong>$92.38</strong> Team; automatically reverts to $79 / $149 after 50 redemptions).
+          <span class="badge badge-accent">Launch Early Bird · 38% OFF · $0/Seat Forever</span>
+          First 50 perpetual licenses: <code>EARLYBIRD</code> auto-applies at checkout (<strong>$92.38</strong> Team Org unlimited seats vs. <strong>$2,880–$8,640/yr</strong> seat-tax PR bots · <strong>$48.98</strong> Personal Indie; reverts to $149 / $79 after 50 redemptions).
         </p>
 
         <div class="terminal-preview" role="region" aria-label="CLI sample output">
@@ -120,8 +120,9 @@
   2. Run `/compact` right after &gt;12k-char `git diff` / test dumps (~$14.10)
   3. Run `npx reporot fix . --apply` + feed `reporot-fixes/REPAIR_PROMPT.md` to clean 3 items
 
-<span class="t-dim">Exposed Contract Surface: 48 exports · 14 env vars · 11 CLI/routes · 29 schema fields</span>
-<span class="t-dim">Run `npx reporot init-ci` to freeze baseline &amp; enforce PR contracts · reporot.com</span></div>
+<span class="t-amber">Pro Contract Preview: 7/20 recent src/schema commits w/ 0 doc edits (unguarded by L1)</span>
+<span class="t-dim">Surface: 48 exports (19 in docs) · 14 env vars · 11 flags/routes · 29 schema · 3 MCP</span>
+<span class="t-dim">Offline PR gate (1-time, $0/seat · `init-ci`): https://reporot.com/?src=cli-v13#pricing</span></div>
         </div>
       </div>
     </section>
@@ -155,10 +156,10 @@
           </article>
 
           <article class="card card-featured step-card">
-            <span class="badge badge-accent">Step 3 · $49 / $92 One-Time</span>
+            <span class="badge badge-accent">Step 3 · $92 Team Unlimited Seats</span>
             <h3>Stop Tomorrow&#39;s PR From Re-Rotting</h3>
             <p class="section-sub">
-              Next Tuesday, a teammate or AI agent adds a required function parameter, renames an env var, or drops a Prisma/SQL column without updating <code>CLAUDE.md</code>. Only <code>@reporot/pro</code> (<strong>$49</strong> Indie / <strong>$92</strong> Team) blocks breaking contract drift offline in <code>&lt;80ms</code> before merge.
+              Next Tuesday, a teammate or AI agent adds a required function parameter, renames an env var, or drops a Prisma/SQL column without updating <code>CLAUDE.md</code>. Only <code>@reporot/pro</code> (<strong>$92</strong> Team unlimited seats / <strong>$49</strong> Indie, Source-Available JS) blocks breaking contract drift offline in <code>&lt;80ms</code> before merge.
             </p>
             <div class="step-cmd"><code>$ npx reporot init-ci</code></div>
           </article>
@@ -176,19 +177,19 @@
 
           <div class="roi-col">
             <div class="roi-label"><span class="t-red">Option B · Recurring Seat Tax</span></div>
-            <div class="roi-title">Cloud LLM PR Bots</div>
-            <div class="roi-cost t-red">$3,600+/yr <span class="roi-cost-note">per 10 devs ($30/seat/mo)</span></div>
+            <div class="roi-title">CodeRabbit / Cloud LLM PR Bots</div>
+            <div class="roi-cost t-red">$2,880–$8,640/yr <span class="roi-cost-note">per 10 devs ($24–$72/seat/mo)</span></div>
             <p class="roi-desc">
-              Endless monthly subscription · private diffs exported to third-party LLM clouds · probabilistic review comment walls too noisy to enforce as a hard <code>exit 1</code> gate.
+              Endless monthly seat tax · private diffs exported to third-party LLM clouds · probabilistic review comment walls too noisy to enforce as a hard <code>exit 1</code> gate.
             </p>
           </div>
 
           <div class="roi-col roi-col-featured">
-            <div class="roi-label"><span class="t-green">Option C · One-Time Perpetual Gate</span></div>
-            <div class="roi-title"><code>@reporot/pro</code></div>
-            <div class="roi-cost t-green">$92 One-Time <span class="roi-cost-note">Team (reg. $149) · $0/mo</span></div>
+            <div class="roi-label"><span class="t-green">Option C · One-Time Unlimited Seats</span></div>
+            <div class="roi-title"><code>@reporot/pro</code> Team Org</div>
+            <div class="roi-cost t-green">$92 One-Time <span class="roi-cost-note">Unlimited Seats (reg. $149) · $0/seat/mo</span></div>
             <p class="roi-desc">
-              Pay once, keep permanent offline validity forever (<code>$49</code> Indie / <code>$92</code> Team w/ <code>EARLYBIRD</code>) · <strong>0 code egress</strong> · <strong>0 noise on clean PRs</strong> · <strong>Creem.io MoR</strong> compliant VAT/Tax invoice.
+              Pay once for your whole GitHub Org (<strong>unlimited developers &amp; AI agents</strong>) · <strong>Source-Available auditable JS</strong> · <strong>0 code egress</strong> (<code>harden-runner</code> ready) · <strong>Creem.io MoR</strong> VAT/Tax invoice + 14d refund.
             </p>
           </div>
         </div>
@@ -196,11 +197,12 @@
     </section>
 
     <section class="section" id="tiers">
+      <div id="pricing" class="anchor-offset" aria-hidden="true"></div>
       <div class="container">
         <div class="section-header">
           <h2>Three Tiers: Free Local Forensics to Silent PR Contract Gates</h2>
           <p class="section-sub">
-            Zero subscription lock-in for CI enforcement. Pay once for <code>@reporot/pro</code>, verify signatures completely offline on your own runner, and keep permanent offline validity forever.
+            Zero per-seat SaaS tax. Pay <strong>$92 once for your entire GitHub Organization</strong> (unlimited seats &amp; repos), audit every line of our unminified Source-Available JS, and run offline forever on your own runners.
           </p>
         </div>
 
@@ -230,32 +232,29 @@
 
           <!-- L2 Pro -->
           <article class="card card-featured">
-            <span class="badge badge-accent">L2 · One-Time Commercial License</span>
+            <span class="badge badge-accent">L2 · Most Popular · Unlimited Seats ($0/Seat)</span>
             <h3><code>@reporot/pro</code> PR Gate</h3>
             <div class="price-row">
-              <span class="price">$49</span>
-              <span class="price-meta">Indie (<del>$79</del>)</span>
-              <span class="price-meta">·</span>
               <span class="price">$92</span>
-              <span class="price-meta">Team (<del>$149</del>)</span>
+              <span class="price-meta"><strong>Team Org</strong> (<del>$149</del>) · Unlimited Seats</span>
             </div>
-            <p class="section-sub" style="margin-bottom: 0.75rem;">
-              <strong>Early Bird (first 50):</strong> 38% OFF code <code>EARLYBIRD</code> auto-applied via checkout links below ($0 recurring fees).
+            <p class="section-sub" style="margin-top: -0.35rem; margin-bottom: 0.35rem;">
+              Or <strong>$49</strong> Personal Indie (<del>$79</del>, personal GitHub <code>User</code> repos + 3 bound slugs). <code>EARLYBIRD</code> 38% OFF auto-applied on first 50 licenses.
             </p>
             <p class="section-sub">
-              Pure TypeScript (&lt;90KB .tgz, zero WASM) 4-language Declaration &amp; Schema Signature Diff PR gate.
+              <strong>Source-Available unminified JS</strong> (&lt;120KB .tgz, zero WASM, zero obfuscation) — 4-language Declaration &amp; Schema Signature Diff PR gate.
             </p>
             <ul class="feature-list">
+              <li><strong>$92 Team Org (reg. $149):</strong> 1 GitHub <code>Organization</code>, <strong>unlimited seats/developers &amp; unlimited repos</strong> + 1 free self-service typo rebind on <code>/portal</code></li>
+              <li><strong>Auditable Source-Available JS:</strong> Zero minification/obfuscation/<code>eval</code> — AppSec teams can <code>rg</code> every line and enforce <code>step-security/harden-runner@v2</code> (<code>egress-policy: block</code>)</li>
               <li><strong>C-01..C-04 deep contract checks</strong> across TS/JS, Python, Go, and Rust (exports, env vars, CLI flags/HTTP routes, Prisma/OpenAPI/Zod/SQL <code>CREATE</code> &amp; <code>ALTER TABLE</code>)</li>
-              <li><strong>1-year updates + permanent offline validity</strong> via one-step Ed25519 certificate (<code>hard_exp: null</code>, never expires in CI)</li>
-              <li><strong>100% local runner execution</strong>—zero source code egress, supports air-gapped <code>./vendor/*.tgz</code></li>
-              <li><strong>$79 Indie:</strong> personal <code>User</code> private repos by default + self-service binding of up to 3 cross-User/Org <code>owner/repo</code> slugs</li>
-              <li><strong>$149 Team:</strong> 1 GitHub <code>Organization</code> (unlimited repos) + 1 free self-service typo rebind on <code>/portal</code></li>
-              <li>Silent on clean PRs; single idempotent sticky comment with read-only <code>403</code> fallback</li>
+              <li><strong>1-year updates + permanent offline validity</strong> via one-step Ed25519 certificate (<code>hard_exp: null</code>, never expires in CI) + air-gapped <code>./vendor/*.tgz</code> support</li>
+              <li><strong>$49 Indie (reg. $79):</strong> personal <code>User</code> private repos by default + self-service binding of up to 3 <code>owner/repo</code> slugs</li>
+              <li>Silent on clean PRs; single idempotent sticky comment with read-only <code>403</code> &amp; offline fallback</li>
             </ul>
             <div class="card-footer" style="flex-wrap: wrap;">
-              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 (reg. $79)</a>
-              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 (reg. $149)</a>
+              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD">Buy Team — $92 (Unlimited Seats)</a>
+              <a class="btn btn-secondary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD">Buy Indie — $49 (Personal User)</a>
               <a class="btn btn-secondary" href="/portal">License Portal</a>
               <a class="btn btn-secondary" href="#expense-memo">Expense Memo</a>
             </div>
@@ -403,8 +402,37 @@ jobs:
           </div>
         </div>
 
+        <div class="code-box" style="margin-top: 1.25rem;">
+          <div class="code-box-head">
+            <span>3. Zero-Egress Air-Gapped CI (Source-Available Unminified JS + step-security/harden-runner@v2 · Private Repos)</span>
+            <button class="btn btn-sm" type="button" data-copy-target="snippet-airgap">Copy</button>
+          </div>
+          <pre><code id="snippet-airgap">jobs:
+  reporot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@v2
+        with:
+          egress-policy: block
+          # Zero api.reporot.com or third-party LLM egress; api.github.com:443 posts Sticky PR comment
+          # (If using standard cloud download without ./vendor, also allow api.reporot.com:443)
+          allowed-endpoints: &gt;
+            github.com:443
+            api.github.com:443
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: reporot/reporot-action@v1
+        with:
+          license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}
+          tarball-path: ./vendor/reporot-pro-1.0.0.tgz # private repos only</code></pre>
+        </div>
+
         <div class="callout callout-ok" style="margin-top: 1.25rem;">
-          <strong>Zero-friction CI hardening built in:</strong> <code>reporot/reporot-action@v1</code> automatically heals shallow <code>fetch-depth: 1</code> checkouts via merge-commit <code>HEAD^1..HEAD^2</code> fetch, verifies <code>EXPECTED_SHA256</code> on cached archives before unpacking, and gracefully degrades to <code>$GITHUB_STEP_SUMMARY</code> + inline annotations if <code>GITHUB_TOKEN</code> is read-only (<code>403</code>).
+          <strong>AppSec-friendly &amp; zero-friction CI hardening built in:</strong> <code>@reporot/pro</code> ships as <strong>Source-Available unminified JavaScript</strong> (auditable line-by-line with <code>rg</code>, zero obfuscation, zero <code>eval</code>). <code>reporot/reporot-action@v1</code> automatically heals shallow <code>fetch-depth: 1</code> checkouts via merge-commit <code>HEAD^1..HEAD^2</code> fetch, verifies <code>EXPECTED_SHA256</code> on cached archives before unpacking, and gracefully degrades to <code>$GITHUB_STEP_SUMMARY</code> + inline annotations if <code>GITHUB_TOKEN</code> is read-only (<code>403</code>) or egress to <code>api.github.com</code> is blocked.
         </div>
       </div>
     </section>
@@ -467,15 +495,15 @@ jobs:
 
 Product: RepoRot Pro (@reporot/pro) — https://reporot.com
 Billing Entity (Merchant of Record): Creem.io (issues compliant VAT / GST / US Sales Tax invoice at checkout; card statement shows CREEM / REPOROT)
-Amount: [Select one: $92.38 Early Bird / $149 Standard] One-Time Team Organization License (or $48.98 / $79 Indie) — $0 recurring fees
+Amount: [Select one: $92.38 Early Bird / $149 Standard] One-Time Team Organization License — Unlimited Seats &amp; Repos ($0/seat/mo, vs. $2,880–$8,640/yr per-seat cloud PR bots)
 
 Engineering Justification:
 RepoRot Pro adds a deterministic static contract check to our GitHub Actions PR pipeline across TypeScript, Python, Go, Rust, and SQL/Prisma/OpenAPI/Zod schemas. It blocks merges when code signatures, env vars, CLI flags, or schema fields change without updating CLAUDE.md, AGENTS.md, or team docs—cutting onboarding breakage and wasted AI coding cycles.
 
 InfoSec &amp; Procurement Notes:
-- 100% local execution on our existing GitHub Actions runners (0 bytes of source code, diffs, or secrets leave our runner; 0 external LLM API keys).
-- Open-source MIT action bootstrapper with pinned SHA-256 package verification and optional air-gapped ./vendor tarball mode.
-- Permanent offline Ed25519 certificate (no wall-clock expiration time-bomb in CI; includes 1 year of version updates).</code></pre>
+- Source-Available unminified JavaScript (zero obfuscation, zero eval, zero runtime npm dependencies) — our AppSec team can inspect every line directly.
+- 100% local execution on our existing GitHub Actions runners (0 bytes of source code, diffs, or secrets leave our runner; compatible with step-security/harden-runner@v2 egress-policy: block + ./vendor air-gap mode).
+- Permanent offline Ed25519 certificate (no wall-clock expiration time-bomb in CI; includes 1 year of version updates; 14-day refund policy).</code></pre>
         </div>
       </div>
     </section>

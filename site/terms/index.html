@@ -35,10 +35,10 @@
         These Terms of Service and End-User License Agreement ("Agreement") govern your use of the RepoRot website (<code>https://reporot.com</code>), fulfillment API (<code>https://api.reporot.com</code>), open-source tooling, and commercial software packages provided by RepoRot ("Provider"). By purchasing, activating, downloading, or executing <code>@reporot/pro</code>, you agree to be bound by this Agreement.
       </p>
 
-      <h2>1. Open-Source Scope (MIT) vs. Commercial Closed-Source Scope</h2>
+      <h2>1. Open-Source Scope (MIT) vs. Commercial Source-Available Scope</h2>
       <ul>
         <li><strong>Open-Source Components (MIT License):</strong> The <code>reporot</code> L1 CLI and the <code>reporot/reporot-action</code> GitHub Actions bootstrapper are licensed separately under the MIT License as published in their respective public repositories.</li>
-        <li><strong>Commercial Closed-Source Software (<code>@reporot/pro</code>):</strong> The <code>@reporot/pro</code> package—including its 4-language lexical declaration extractors, incremental contract gate rules (<code>C-01..C-04</code>), Ed25519 offline verification modules, and compiled distribution archives (<code>reporot-pro-*.tgz</code>)—is proprietary, closed-source commercial software licensed, not sold, under this Agreement.</li>
+        <li><strong>Commercial Source-Available Software (<code>@reporot/pro</code>):</strong> The <code>@reporot/pro</code> package—including its 4-language lexical declaration extractors, incremental contract gate rules (<code>C-01..C-04</code>), Ed25519 offline verification modules, and unminified, human-auditable JavaScript distribution archives (<code>reporot-pro-*.tgz</code>)—is Source-Available commercial software licensed, not sold, under this Agreement.</li>
       </ul>
 
       <h2>2. Commercial License Grant, Tiers &amp; Permanent Offline Validity</h2>
@@ -47,7 +47,7 @@
       </p>
       <ul>
         <li><strong>Indie License ($79 one-time):</strong> Licensed to one individual developer. Authorizes offline execution across private repositories owned by that individual's personal GitHub <code>User</code> account by default, plus up to <strong>three (3)</strong> specific <code>owner/repo</code> slugs bound via <code>https://reporot.com/portal</code> (which may reside under either a personal <code>User</code> account or a small GitHub <code>Organization</code> operated by the licensee, including up to three (3) self-service binding list updates).</li>
-        <li><strong>Team License ($149 one-time):</strong> Licensed to one legal entity or team for <strong>one (1)</strong> bound GitHub <code>Organization</code> (unlimited repositories created, renamed, or maintained within that single Organization). Includes one (1) complimentary self-service rebind on <code>/portal</code> to correct an initial slug typo.</li>
+        <li><strong>Team License ($149 one-time):</strong> Licensed to one legal entity or team for <strong>one (1)</strong> bound GitHub <code>Organization</code> with <strong>unlimited seats / developers / AI agents</strong> and unlimited repositories created, renamed, or maintained within that single Organization (<code>$0/seat/month</code>). Includes one (1) complimentary self-service rebind on <code>/portal</code> to correct an initial slug typo.</li>
         <li><strong>Permanent Offline Validity &amp; 1-Year Updates:</strong> Each valid license issues a one-step Ed25519 offline certificate (<code>rprot_v1_...</code>) with <code>hard_exp: null</code> and <code>updates_until: iat + 365 days</code>. Releases of <code>@reporot/pro</code> published on or before your <code>updates_until</code> date remain permanently valid offline on your CI runners without renewal fees (pinning a release tag or storing an air-gapped <code>./vendor/reporot-pro-*.tgz</code> archive issued within your update window keeps CI permanently green offline forever). Releases published after <code>updates_until</code> require an optional renewal or new license.</li>
       </ul>
 
@@ -57,7 +57,8 @@
       </div>
       <ul>
         <li>To reinforce this contractual restriction, the <code>@reporot/pro</code> runtime includes a technical safeguard that immediately refuses execution whenever a local <code>tarball-path</code> archive is loaded inside a public (<code>private: false</code>) GitHub repository.</li>
-        <li>You may not reverse-engineer, decompile, disassemble, deobfuscate, strip license checks from, sublicense, resell, rent, share your license key publicly, or redistribute <code>@reporot/pro</code> to third parties outside your licensed scope.</li>
+        <li><strong>Permitted Internal AppSec Audit:</strong> Because <code>@reporot/pro</code> is distributed as unminified, readable JavaScript, licensed users and their internal AppSec teams are explicitly permitted to inspect, grep, and review the distributed source code to verify zero telemetry, zero code egress, and deterministic execution.</li>
+        <li><strong>No Redistribution or License Tampering:</strong> You may not strip, bypass, or tamper with Ed25519 license verification checks, sublicense, resell, rent, share your license key publicly, or redistribute <code>@reporot/pro</code> (in source or bundled form) to third parties outside your licensed scope.</li>
         <li>You may store a downloaded air-gapped <code>./vendor/reporot-pro-*.tgz</code> archive solely inside private repositories or private internal artifact caches restricted to your licensed Indie or Team boundary.</li>
       </ul>
 

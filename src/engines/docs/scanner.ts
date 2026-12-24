@@ -2,7 +2,12 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { slugifyHeading, toPosixRelPath } from '../../protocol/index.js';
+import {
+  readFileNoFollowSync,
+  SAFE_GIT_FLAGS,
+  slugifyHeading,
+  toPosixRelPath,
+} from '../../protocol/index.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -72,7 +77,7 @@ export async function discoverSafeRepoInventory(repoPath: string): Promise<RepoI
   try {
     const { stdout } = await execFileAsync(
       'git',
-      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      [...SAFE_GIT_FLAGS, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
       {
         cwd: realRepoRoot,
         timeout: 8000,
@@ -220,15 +225,9 @@ export function readSafeTextFile(file: SafeRepoFile, inventory?: RepoInventory):
     if (inventory) inventory.skippedOversizedOrBinary++;
     return null;
   }
-  let buf: Buffer;
-  try {
-    const lst = fs.lstatSync(file.absPath);
-    if (lst.isSymbolicLink() || !lst.isFile() || lst.size > MAX_SCAN_FILE_BYTES) {
-      if (inventory) inventory.skippedOversizedOrBinary++;
-      return null;
-    }
-    buf = fs.readFileSync(file.absPath);
-  } catch {
+  const buf = readFileNoFollowSync(file.absPath, MAX_SCAN_FILE_BYTES);
+  if (!buf) {
+    if (inventory) inventory.skippedOversizedOrBinary++;
     return null;
   }
   // Check for NUL byte -> binary file

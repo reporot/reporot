@@ -1,4 +1,4 @@
-import { BRAND_WATERMARK } from '../protocol/index.js';
+import { CANONICAL_SITE_URL } from '../protocol/index.js';
 import type { DocsAuditReport, ExposedContractSurface } from './docs/index.js';
 import type { CausalWasteJoinReport } from './join.js';
 import type { SessionForensicsReport } from './session/forensics.js';
@@ -500,28 +500,35 @@ export function formatQuotaRecoveryPlaybook(playbook: QuotaRecoveryPlaybook): st
 }
 
 /**
- * Render the exact 4-line Exposed Contract Surface Teaser at the end of CLI output.
- * Dynamically switches line 1 to celebrate a 0-finding repo (`Repo Clean Today`) while
- * keeping strict 4-line height, `<100` cols per line (even on million-symbol monorepos), and `BRAND_WATERMARK`.
+ * Render the exact 3-line read-only Pro Contract Bleeding Preview at the end of CLI output.
+ * Strictly read-only counts (no L2 blocking ratchet or C-01..C-04 lexing in MIT L1),
+ * `<100` cols per line (even on million-symbol monorepos), with evergreen pricing attribution URL.
  */
 export function formatExposedContractTeaser(
   surface: ExposedContractSurface,
   options?: { docsFindingsCount?: number }
 ): string {
   const isCleanToday = options?.docsFindingsCount === 0;
-  const headerLine = isCleanToday
-    ? '┌─ ✓ Repo Clean Today — Lock PR Contracts Against Re-Rot ───────────────'
-    : '┌─ Exposed Contract Surface (Unguarded by L1 Existence Checks) ─────────';
+  const recentCommits = Math.max(0, Math.floor(surface.recentCodeOnlyContractCommits ?? 0));
+  const headerLine =
+    recentCommits > 0
+      ? isCleanToday
+        ? `✓ L1 Clean Today · Pro Contract Preview: ${recentCommits}/20 recent src/schema commits w/ 0 doc edits`
+        : `Pro Contract Preview: ${recentCommits}/20 recent src/schema commits w/ 0 doc edits (unguarded by L1)`
+      : isCleanToday
+        ? '✓ L1 Clean Today · Pro Contract Preview (read-only surface unguarded by L1)'
+        : 'Pro Contract Preview (read-only contract surface unguarded by L1)';
+
   const expText = formatCompactSurfaceCount(surface.exportedSymbolsCount);
   const docSymText = formatCompactSurfaceCount(surface.docReferencedSymbolsCount);
   const envText = formatCompactSurfaceCount(surface.envVarsCount);
   const flagText = formatCompactSurfaceCount(surface.cliFlagsAndRoutesCount);
   const schemaText = formatCompactSurfaceCount(surface.typedSchemaFieldsCount);
+  const mcpText = formatCompactSurfaceCount(surface.mcpServersCount ?? 0);
   const envLabel = `${envText} env ${surface.envVarsCount === 1 ? 'var' : 'vars'}`;
   return [
     headerLine,
-    `│ Measured: ${expText} exports (${docSymText} in docs) · ${envLabel} · ${flagText} flags/routes · ${schemaText} schema fields`,
-    `│ L1 checks dead files/scripts; @reporot/pro blocks breaking arity, env, route & schema PR drift.`,
-    `└─ Lock PR contracts offline: \`npx reporot init-ci\` · ${BRAND_WATERMARK}`,
+    `Surface: ${expText} exports (${docSymText} in docs) · ${envLabel} · ${flagText} flags/routes · ${schemaText} schema · ${mcpText} MCP`,
+    `Offline PR gate (1-time, $0/seat · \`init-ci\`): ${CANONICAL_SITE_URL}/?src=cli-v13#pricing`,
   ].join('\n');
 }

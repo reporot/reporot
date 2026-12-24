@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ConfidenceMode, SessionRuleId } from '../../protocol/index.js';
+import {
+  readFileNoFollowSync,
+  sanitizeForOutput,
+  type ConfidenceMode,
+  type SessionRuleId,
+} from '../../protocol/index.js';
 import {
   extractClosedFrontmatterText,
   getYamlScalarField,
@@ -303,7 +308,8 @@ function readRepoFileContainedNoSymlink(
   try {
     const realTarget = fs.realpathSync.native(cur);
     if (realTarget !== realRoot && !realTarget.startsWith(rootPrefix)) return null;
-    return fs.readFileSync(realTarget, 'utf8');
+    const buf = readFileNoFollowSync(realTarget, maxBytes);
+    return buf ? buf.toString('utf8') : null;
   } catch {
     return null;
   }
@@ -1308,7 +1314,7 @@ export function createSessionForensicsAccumulator(params: {
                 ? 'CLAUDE.md Mid-Session Edit Cache Bust'
                 : 'Harness Rule Mid-Session Edit Cache Bust';
               rules['S-02'].details.push(
-                `${editLabel} (${pendingHarnessEditFile} in session ${session.sessionId})`
+                `${editLabel} (${sanitizeForOutput(pendingHarnessEditFile)} in session ${sanitizeForOutput(session.sessionId)})`
               );
             }
           }
@@ -1375,12 +1381,14 @@ export function createSessionForensicsAccumulator(params: {
         for (const errItem of pendingErrorsForNextUsage) {
           if (failedToolExecutions.length < MAX_RETAINED_FAILED_TOOL_EXECUTIONS) {
             failedToolExecutions.push({
-              sessionId: session.sessionId,
+              sessionId: sanitizeForOutput(session.sessionId),
               agent: session.agent,
-              toolName: errItem.toolName,
-              command: errItem.command,
-              filePath: errItem.filePath,
-              errorSnippet: errItem.errorSnippet,
+              toolName: sanitizeForOutput(errItem.toolName),
+              command: errItem.command ? sanitizeForOutput(errItem.command) : undefined,
+              filePath: errItem.filePath ? sanitizeForOutput(errItem.filePath) : undefined,
+              errorSnippet: errItem.errorSnippet
+                ? sanitizeForOutput(errItem.errorSnippet)
+                : undefined,
               wastedTokens: perErrTokens,
               wastedUsd: perErrUsd,
               residualTurnUsd: perErrResidualUsd,

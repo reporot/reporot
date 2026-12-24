@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { BRAND_WATERMARK, type Finding } from '../protocol/index.js';
+import { BRAND_WATERMARK, sanitizeForOutput, type Finding } from '../protocol/index.js';
 import type { CausalWasteJoinReport } from '../engines/join.js';
 import type { SessionForensicsReport } from '../engines/session/forensics.js';
 
@@ -9,7 +9,7 @@ import type { SessionForensicsReport } from '../engines/session/forensics.js';
  * via crafted repo names, branch names, file paths, or rule entities.
  */
 export function escapeXml(unsafe: string | number | undefined | null): string {
-  const s = String(unsafe ?? '');
+  const s = sanitizeForOutput(String(unsafe ?? ''));
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

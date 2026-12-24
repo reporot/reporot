@@ -509,8 +509,10 @@ const DOC_SITE_ROOT_PREFIXES = [
 
 function isSafeContainedSymlinkTarget(relCandidate: string, inventory: RepoInventory): boolean {
   if (!inventory.realRepoRoot || !relCandidate) return false;
+  const parts = relCandidate.split('/');
+  if (parts.some((seg) => seg === '..')) return false;
   try {
-    const absCandidate = path.join(inventory.realRepoRoot, ...relCandidate.split('/'));
+    const absCandidate = path.join(inventory.realRepoRoot, ...parts);
     const resolvedReal = fs.realpathSync.native(absCandidate);
     const rootPrefix = inventory.realRepoRoot.endsWith(path.sep)
       ? inventory.realRepoRoot

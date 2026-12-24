@@ -1,9 +1,10 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {
   BRAND_WATERMARK,
   CANONICAL_SITE_URL,
+  sanitizeForOutput,
+  writeFileNoFollowSync,
   type Finding,
   type Severity,
 } from './protocol/index.js';
@@ -234,23 +235,27 @@ function printSessionSection(report: SessionForensicsReport): void {
   for (const rule of Object.values(report.rules)) {
     if (rule.wastedApiEqUsd <= 0 && rule.occurrences === 0) continue;
     console.log(
-      `  [${rule.ruleId}] ${rule.title} (${rule.confidence}): $${rule.wastedApiEqUsd.toFixed(2)} (${rule.wastedTokens.toLocaleString()} tok, ${rule.occurrences}x)`
+      sanitizeForOutput(
+        `  [${rule.ruleId}] ${rule.title} (${rule.confidence}): $${rule.wastedApiEqUsd.toFixed(2)} (${rule.wastedTokens.toLocaleString()} tok, ${rule.occurrences}x)`
+      )
     );
     for (const d of rule.details) {
-      console.log(`         - ${d}`);
+      console.log(sanitizeForOutput(`         - ${d}`));
     }
     if (rule.recommendation) {
-      console.log(`         * Tip: ${rule.recommendation}`);
+      console.log(sanitizeForOutput(`         * Tip: ${rule.recommendation}`));
     }
   }
 }
 
 function printDocFinding(f: Finding): void {
   console.log(
-    `  [${f.ruleId}] (${f.severity.toUpperCase()}) ${f.file}:${f.line} — ${f.message} [fp:${f.fingerprint}]`
+    sanitizeForOutput(
+      `  [${f.ruleId}] (${f.severity.toUpperCase()}) ${f.file}:${f.line} — ${f.message} [fp:${f.fingerprint}]`
+    )
   );
   if (f.suggestion) {
-    console.log(`         Fix: ${f.suggestion}`);
+    console.log(sanitizeForOutput(`         Fix: ${f.suggestion}`));
   }
 }
 
@@ -326,7 +331,9 @@ function printCausalSection(join: CausalWasteJoinReport): void {
   );
   for (const entry of join.entries) {
     console.log(
-      `  🔥 ${entry.finding.file}:${entry.finding.line} [${entry.finding.ruleId}] '${entry.matchedEntity}' -> triggered ${entry.failedCallsCount} failed ${entry.sampleToolNames.join('/')} call(s) across ${entry.affectedSessionsCount} session(s) ($${entry.burnedApiEqUsd.toFixed(2)})`
+      sanitizeForOutput(
+        `  🔥 ${entry.finding.file}:${entry.finding.line} [${entry.finding.ruleId}] '${entry.matchedEntity}' -> triggered ${entry.failedCallsCount} failed ${entry.sampleToolNames.join('/')} call(s) across ${entry.affectedSessionsCount} session(s) ($${entry.burnedApiEqUsd.toFixed(2)})`
+      )
     );
   }
 }
@@ -419,7 +426,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         const scanPlaybook = buildQuotaRecoveryPlaybook({ session: sessionReport });
         const scanPlaybookText = formatQuotaRecoveryPlaybook(scanPlaybook);
         if (scanPlaybookText) {
-          console.log(scanPlaybookText);
+          console.log(sanitizeForOutput(scanPlaybookText));
         }
         console.log(`\n${telemetry.line}\n${BRAND_WATERMARK}`);
       }
@@ -462,7 +469,11 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
           `Diff (${diffReport.baseRef}...HEAD): ${diffReport.changedFilesCount} changed file(s), ${diffReport.touchedDocReferencedSymbols.length} doc-referenced symbol(s) touched (${diffReport.docsUpdatedInBranchCount} doc file(s) updated).`
         );
         if (diffReport.touchedDocReferencedSymbols.length > 0) {
-          console.log(`Touched symbols in docs: ${diffReport.touchedDocReferencedSymbols.join(', ')}`);
+          console.log(
+            sanitizeForOutput(
+              `Touched symbols in docs: ${diffReport.touchedDocReferencedSymbols.join(', ')}`
+            )
+          );
         }
         console.log(
           '\n' +
@@ -482,9 +493,17 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       if (args.json) {
         console.log(JSON.stringify(res, null, 2));
       } else {
-        console.log(`✓ Frozen ${res.frozenFindingsCount} baseline finding(s) -> ${res.baselinePath}`);
-        console.log(`✓ Created GitHub Actions PR gate workflow -> ${res.workflowPath}`);
-        console.log(`Next: add REPOROT_LICENSE_TOKEN in GitHub Secrets (${CANONICAL_SITE_URL}/portal) to unlock @reporot/pro L2 AST contract checks.`);
+        console.log(
+          sanitizeForOutput(
+            `✓ Frozen ${res.frozenFindingsCount} baseline finding(s) -> ${res.baselinePath}`
+          )
+        );
+        console.log(
+          sanitizeForOutput(`✓ Created GitHub Actions PR gate workflow -> ${res.workflowPath}`)
+        );
+        console.log(
+          `Next: add REPOROT_LICENSE_TOKEN in GitHub Secrets (${CANONICAL_SITE_URL}/portal) to unlock @reporot/pro L2 contract checks.`
+        );
       }
       return 0;
     }
@@ -497,7 +516,9 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         console.log(JSON.stringify(res, null, 2));
       } else {
         console.log(
-          `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
+          sanitizeForOutput(
+            `RepoRot Safe Fix (${res.mode}): ${res.actions.length} deterministic patch(es) generated in ${res.outputDir} (${res.unfixableCount} item(s) require manual review).`
+          )
         );
         if ((res.baselineSuppressedCount ?? 0) > 0) {
           console.log(
@@ -542,8 +563,8 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
         redact: args.redact,
       });
       const outAbs = path.resolve(args.outPath);
-      fs.writeFileSync(outAbs, svg, 'utf8');
-      console.log(`✓ Wrote forensics SVG card -> ${outAbs}`);
+      writeFileNoFollowSync(outAbs, svg);
+      console.log(sanitizeForOutput(`✓ Wrote forensics SVG card -> ${outAbs}`));
       console.log(telemetry.line);
       return 0;
     }
@@ -598,7 +619,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       printCausalSection(causalJoin);
       const playbookText = formatQuotaRecoveryPlaybook(playbook);
       if (playbookText) {
-        console.log(playbookText);
+        console.log(sanitizeForOutput(playbookText));
       }
       console.log(
         '\n' +
@@ -628,7 +649,10 @@ if (isDirectCli) {
       process.exitCode = code;
     },
     (err: unknown) => {
-      console.error('[reporot] Fatal error:', err instanceof Error ? err.message : String(err));
+      console.error(
+        '[reporot] Fatal error:',
+        sanitizeForOutput(err instanceof Error ? err.message : String(err))
+      );
       process.exitCode = 1;
     }
   );

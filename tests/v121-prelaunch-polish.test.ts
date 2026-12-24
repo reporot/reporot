@@ -183,17 +183,17 @@ test('v1.2.1 A-6: D-11 suggestion never recommends symlinks, >=200% Codex quota 
     assert.match(zeroSessOut, /No matching Claude Code or Codex sessions found for this repo/);
     assert.ok(!zeroSessOut.includes('~0% of your observed peak 5h block'));
 
-    const boxStart = zeroSessOut.indexOf('┌─ Exposed Contract Surface');
-    assert.ok(boxStart >= 0, 'Expected 4-line Exposed Contract Surface teaser in CLI output');
+    const boxStart = zeroSessOut.indexOf('Pro Contract Preview');
+    assert.ok(boxStart >= 0, 'Expected 3-line Pro Contract Preview teaser in CLI output');
     const teaserLines = zeroSessOut
       .slice(boxStart)
       .trimEnd()
       .split('\n')
-      .slice(0, 4);
-    assert.equal(teaserLines.length, 4);
+      .slice(0, 3);
+    assert.equal(teaserLines.length, 3);
     assert.ok(teaserLines[1].includes('1 env var ·'));
-    assert.ok(teaserLines[3].includes(BRAND_WATERMARK));
-    assert.ok(!teaserLines[3].includes(`(${BRAND_WATERMARK})`));
+    assert.ok(teaserLines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
+    assert.ok(!teaserLines[2].includes(`(${BRAND_WATERMARK})`));
     for (const line of teaserLines) {
       assert.ok(line.length < 100, `Expected teaser line <100 cols, got ${line.length}: ${line}`);
     }

@@ -42,12 +42,12 @@ npx reporot all  [path] [--ci] [--fail-on high|critical] [--json]
 
 - **Requirements**: `Node.js >= 20.11` (`Node.js >= 22.15` unlocks built-in `node:zlib` streaming for `.jsonl.zst` archives in `~/.codex/archived_sessions`). Custom log paths: `CLAUDE_CONFIG_DIR` / `CODEX_HOME`.
 
-## Real-World OSS Rot Benchmark (MIT Corpus)
+## Point-in-Time Static Doc-to-Code Drift Snapshot (10 MIT Repos)
 
-Beyond our 28-case synthetic golden suite (`Precision = 100%`, `Negative_FP = 0`), we audited **10 widely used MIT-licensed AI Agent & DevTools repositories** (`3,003` Markdown & AI harness files total) 100% offline in **13.6 seconds** (`0` LLM tokens, `0` network bytes). **10 out of 10** repositories carried active documentation or AI harness drift verified against on-disk files and `git` history:
+Beyond our 28-case synthetic golden suite (`Precision = 100%`, `Negative_FP = 0`), we ran a **point-in-time static doc-to-code drift snapshot** (captured `2026-12-23 UTC`) across **10 high-velocity MIT-licensed AI Agent & DevTools repositories** (`3,003` Markdown & AI harness files total) 100% offline in **13.6 seconds** (`0` LLM tokens, `0` network bytes). **10 out of 10** snapshots carried active documentation or AI harness drift verified against on-disk files and `git` history at the pinned commit SHAs below *(independent factual measurement — RepoRot is not affiliated with, endorsed by, or sponsored by any listed project; see [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md))*:
 
 <p align="center">
-  <img src="./assets/oss-rot-benchmark.svg" alt="RepoRot Real-World MIT OSS Rot Benchmark" width="760">
+  <img src="./assets/oss-rot-benchmark.svg" alt="Point-in-Time Static Doc-to-Code Drift Snapshot Across 10 High-Velocity MIT AI Repos" width="760">
 </p>
 
 | MIT Repository & Verified Commit | File & Line Flagged | Rule | Verified Ground-Truth Drift (Disk & `git` History) |
@@ -95,20 +95,47 @@ Streams `~/.claude/projects/**/*.jsonl`, `~/.codex/{sessions,archived_sessions}`
 - **`D-11`**: Cross-agent contradictions (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursor/rules`, `.windsurf`, `.clinerules`, `.roo`, `.github/copilot-instructions.md`, `.junie`) fighting over package managers, test runners, or API directories.
 - **Causal Waste Join & Recovery Playbook**: Intersects Engine 2 stale doc items with failed tool calls in Engine 1 logs, prints a dollar-ranked **Actionable Quota Recovery Playbook**, and generates a prompt-injection-hardened `reporot-fixes/REPAIR_PROMPT.md` via `npx reporot fix`.
 
-## Free Local L1 vs. `@reporot/pro` PR Contract Gate
+## Free Local L1 (MIT) vs. `@reporot/pro` (Source-Available Auditable JS)
 
-Local L1 checks whether files and scripts **exist**. In team repos, instructions rot even while files still exist — a PR adds a required parameter, renames an env var, or runs `ALTER TABLE DROP COLUMN` while `CLAUDE.md` / `AGENTS.md` still teaches the old contract.
+Local L1 checks whether files and scripts **exist**. In team repos, instructions drift even while files still exist — a PR adds a required parameter, renames an env var, or runs `ALTER TABLE DROP COLUMN` while `CLAUDE.md` / `AGENTS.md` still teaches the old contract.
 
-| Capability | L1 `npx reporot` (MIT · `$0`) | L2 `@reporot/pro` (`reporot/reporot-action@v1`) |
+`@reporot/pro` is delivered as **Source-Available unminified JavaScript** (zero obfuscation, zero `eval`, zero WASM, `<120KB` `.tgz`) so enterprise AppSec teams can inspect every line directly and run it inside strict zero-egress CI via `step-security/harden-runner@v2`:
+
+```yaml
+jobs:
+  reporot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@v2
+        with:
+          egress-policy: block
+          # Zero api.reporot.com or LLM egress; api.github.com:443 posts Sticky PR comment
+          # (for cloud download without ./vendor, also allow api.reporot.com:443)
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: reporot/reporot-action@v1
+        with:
+          license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}
+          tarball-path: ./vendor/reporot-pro-1.0.0.tgz # private repos only
+```
+
+| Capability | L1 `npx reporot` (MIT · `$0`) | L2 `@reporot/pro` (Source-Available · `reporot/reporot-action@v1`) |
 |---|---|---|
-| Local Claude/Codex waste forensics (`S-01..S-06`) & SVG card | Included | Included |
+| Local Claude/Codex/Cline/Roo waste forensics (`S-01..S-06`) & SVG card | Included | Included |
 | Dead paths/scripts, 200-commit deleted symbols, `.mdc` & rule conflicts (`D-01..D-11`) | Included (`--ci` CLI exit code) | Included + line-independent baseline ratchet |
-| **`C-01`** Breaking public export parameter/arity drift (TS/JS, Python, Go, Rust) | — | **Blocks on PR (`<80ms`, 0 LLM tokens)** |
-| **`C-02`** Removed/renamed `SCREAMING_SNAKE_CASE` env vars still in docs | — | **Blocks on PR** |
-| **`C-03`** Removed CLI `--long-flags` & static HTTP routes | — | **Blocks on PR** |
-| **`C-04`** Dropped Prisma, OpenAPI, Zod & SQL (`CREATE`/`ALTER TABLE`) fields | — | **Blocks on PR** |
-| PR experience & data privacy | Raw terminal log · 100% local | **0 comments when clean; 1 Sticky PR Comment on drift · 0 code egress (offline Ed25519)** |
-| Pricing | **Free & Open Source (MIT)** | **One-time perpetual license: $79 Indie / $149 Team** (**$49 / $92** first 50 w/ `EARLYBIRD` at [reporot.com](https://reporot.com)) |
+| **`C-01`** Breaking public export parameter/arity drift (TS/JS, Python, Go, Rust) | Read-only surface count only | **Blocks on PR (`<80ms`, 0 LLM tokens)** |
+| **`C-02`** Removed/renamed `SCREAMING_SNAKE_CASE` env vars still in docs | Read-only surface count only | **Blocks on PR** |
+| **`C-03`** Removed CLI `--long-flags` & static HTTP routes | Read-only surface count only | **Blocks on PR** |
+| **`C-04`** Dropped Prisma, OpenAPI, Zod & SQL (`CREATE`/`ALTER TABLE`) fields | Read-only surface count only | **Blocks on PR** |
+| Delivery, auditability & data privacy | Raw terminal log · 100% local | **Source-Available unminified JS · 0 comments when clean; 1 Sticky PR Comment on drift · `harden-runner` air-gap ready (Ed25519 offline)** |
+| Pricing | **Free & Open Source (MIT)** | **One-time perpetual license ($0/seat): $149 Team Org (unlimited seats & repos) / $79 Indie** (**$92 / $49** first 50 w/ `EARLYBIRD` at [reporot.com](https://reporot.com/#pricing) vs. `$2,880–$8,640/yr` per-seat PR bots) |
 
 ## Development & License
 

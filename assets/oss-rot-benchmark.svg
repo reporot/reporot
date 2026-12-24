@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460" role="img" aria-label="RepoRot Real-World MIT OSS Rot Benchmark">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460" role="img" aria-label="Point-in-Time Static Doc-to-Code Drift Snapshot Across 10 High-Velocity MIT AI Repos">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0b0f19"/>
@@ -9,8 +9,8 @@
   <rect width="760" height="460" rx="16" fill="url(#bg)" stroke="#1f2937" stroke-width="2"/>
   <rect x="24" y="24" width="8" height="38" rx="4" fill="#f97316"/>
 
-  <text x="44" y="43" fill="#f9fafb" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="18.5" font-weight="700">RepoRot Real-World OSS Rot Benchmark (MIT Corpus)</text>
-  <text x="44" y="63" fill="#9ca3af" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11.5">10 Popular AI Agent &amp; DevTools Repos · 100% Offline · 0 LLM Tokens · 0 Network Bytes</text>
+  <text x="44" y="43" fill="#f9fafb" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="16.5" font-weight="700">Point-in-Time Static Doc-to-Code Drift Snapshot (10 MIT Repos)</text>
+  <text x="44" y="63" fill="#9ca3af" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11">Captured 2026-12-23 UTC · Independent Audit (Not Affiliated) · 100% Offline · 0 LLM Tokens</text>
 
   <rect x="24" y="84" width="344" height="108" rx="10" fill="#161f30" stroke="#263248"/>
   <text x="42" y="109" fill="#94a3b8" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11">AUDITED MIT CORPUS &amp; THROUGHPUT</text>
@@ -19,7 +19,7 @@
   <text x="42" y="175" fill="#94a3b8" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11">10 MIT repos scanned in 13.6s (0 deps)</text>
 
   <rect x="392" y="84" width="344" height="108" rx="10" fill="#161f30" stroke="#263248"/>
-  <text x="410" y="109" fill="#94a3b8" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11">ACTIVE ROT PREVALENCE (DISK-VERIFIED)</text>
+  <text x="410" y="109" fill="#94a3b8" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11">STATIC DRIFT SNAPSHOT (DISK-VERIFIED)</text>
   <text x="410" y="149" fill="#f97316" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="31" font-weight="700">10/10</text>
   <text x="524" y="147" fill="#e2e8f0" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="13.5">repos w/ active drift</text>
   <text x="410" y="175" fill="#fb923c" font-family="Menlo, SFMono-Regular, ui-monospace, monospace" font-size="11">Dead paths/scripts, links &amp; &gt;18KB AGENTS.md</text>

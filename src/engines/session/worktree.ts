@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { readFileNoFollowSync, SAFE_GIT_FLAGS } from '../../protocol/index.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -166,29 +167,28 @@ export function resolveGitCommonDirFs(
 
     const dotGit = path.join(current, '.git');
     try {
-      const st = fs.statSync(dotGit);
-      if (st.isDirectory()) {
+      const st = fs.lstatSync(dotGit);
+      if (st.isSymbolicLink()) {
+        // Refuse symlinked .git to prevent out-of-repo read or device hang
+      } else if (st.isDirectory()) {
         const resolved = safeRealpathCanonical(dotGit);
         for (const v of visited) cache.set(v, resolved);
         return resolved;
-      }
-      if (st.isFile()) {
-        const content = fs.readFileSync(dotGit, 'utf8').slice(0, 4096);
+      } else if (st.isFile()) {
+        const dotGitBuf = readFileNoFollowSync(dotGit, 4096);
+        const content = dotGitBuf ? dotGitBuf.toString('utf8') : '';
         const m = /^gitdir:\s*(.+)$/m.exec(content);
         if (m) {
           const gitDirRaw = m[1].trim();
           const gitDirAbs = path.resolve(current, gitDirRaw);
           const commonDirFile = path.join(gitDirAbs, 'commondir');
           let finalGitCommon = gitDirAbs;
-          try {
-            if (fs.statSync(commonDirFile).isFile()) {
-              const relCommon = fs.readFileSync(commonDirFile, 'utf8').trim();
-              if (relCommon) {
-                finalGitCommon = path.resolve(gitDirAbs, relCommon);
-              }
+          const commonBuf = readFileNoFollowSync(commonDirFile, 4096);
+          if (commonBuf) {
+            const relCommon = commonBuf.toString('utf8').trim();
+            if (relCommon) {
+              finalGitCommon = path.resolve(gitDirAbs, relCommon);
             }
-          } catch {
-            // Submodule or standalone gitdir without commondir file -> gitDirAbs itself is its common dir
           }
           const resolved = safeRealpathCanonical(finalGitCommon);
           for (const v of visited) cache.set(v, resolved);
@@ -243,7 +243,7 @@ export async function resolveTargetRepoIdentity(targetDir: string): Promise<Repo
 
   let gitCommonDir: string | null = null;
   try {
-    const { stdout } = await execFileAsync('git', ['rev-parse', '--git-common-dir'], {
+    const { stdout } = await execFileAsync('git', [...SAFE_GIT_FLAGS, 'rev-parse', '--git-common-dir'], {
       cwd: realRoot,
       timeout: 8000,
     });

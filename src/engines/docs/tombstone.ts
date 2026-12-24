@@ -2,7 +2,12 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { toPosixRelPath } from '../../protocol/index.js';
+import {
+  readFileNoFollowSync,
+  SAFE_GIT_DIFF_FLAGS,
+  SAFE_GIT_FLAGS,
+  toPosixRelPath,
+} from '../../protocol/index.js';
 import { isActiveDocOrHarnessFile, type RepoInventory, type SafeRepoFile } from './scanner.js';
 
 const execFileAsync = promisify(execFile);
@@ -36,16 +41,8 @@ const DELETED_DECL_PATTERNS: RegExp[] = [
 
 function readSurvivorTextFile(file: SafeRepoFile): string | null {
   if (file.sizeBytes > MAX_TOMBSTONE_SURVIVOR_BYTES) return null;
-  let buf: Buffer;
-  try {
-    const lst = fs.lstatSync(file.absPath);
-    if (lst.isSymbolicLink() || !lst.isFile() || lst.size > MAX_TOMBSTONE_SURVIVOR_BYTES) {
-      return null;
-    }
-    buf = fs.readFileSync(file.absPath);
-  } catch {
-    return null;
-  }
+  const buf = readFileNoFollowSync(file.absPath, MAX_TOMBSTONE_SURVIVOR_BYTES);
+  if (!buf) return null;
   if (buf.indexOf(0x00) !== -1) return null;
   return buf.toString('utf8');
 }
@@ -82,7 +79,17 @@ export async function collectGitRenamedFiles(
   try {
     const { stdout: stagedOut } = await execFileAsync(
       'git',
-      ['-c', 'core.quotePath=false', 'diff', '--cached', '--diff-filter=R', '-M', '--name-status'],
+      [
+        ...SAFE_GIT_FLAGS,
+        '-c',
+        'core.quotePath=false',
+        'diff',
+        ...SAFE_GIT_DIFF_FLAGS,
+        '--cached',
+        '--diff-filter=R',
+        '-M',
+        '--name-status',
+      ],
       { cwd: repoRoot, timeout: 5000, maxBuffer: 4 * 1024 * 1024 }
     );
     parseRenameLines(stagedOut, rawMap);
@@ -95,9 +102,11 @@ export async function collectGitRenamedFiles(
     const { stdout: logOut } = await execFileAsync(
       'git',
       [
+        ...SAFE_GIT_FLAGS,
         '-c',
         'core.quotePath=false',
         'log',
+        ...SAFE_GIT_DIFF_FLAGS,
         '-n',
         '200',
         '--min-parents=1',
@@ -162,7 +171,7 @@ async function findGitGrepSurvivors(
   const batchSize = 40;
   for (let i = 0; i < candidates.length; i += batchSize) {
     const batch = candidates.slice(i, i + batchSize);
-    const args = ['grep', '-Fw', '-I', '-o', '-h'];
+    const args = [...SAFE_GIT_FLAGS, 'grep', '-Fw', '-I', '-o', '-h'];
     for (const sym of batch) {
       args.push('-e', sym);
     }
@@ -189,10 +198,14 @@ async function findGitGrepSurvivors(
       // Fallback (e.g., maxBuffer exceeded on a very frequent symbol): check each symbol individually with -q
       for (const sym of batch) {
         try {
-          await execFileAsync('git', ['grep', '-Fw', '-I', '-q', '-e', sym, ...excludeArgs], {
-            cwd: repoRoot,
-            timeout: 5000,
-          });
+          await execFileAsync(
+            'git',
+            [...SAFE_GIT_FLAGS, 'grep', '-Fw', '-I', '-q', '-e', sym, ...excludeArgs],
+            {
+              cwd: repoRoot,
+              timeout: 5000,
+            }
+          );
           // Exit 0 => at least 1 non-Markdown match exists!
           survivors.add(sym);
         } catch {
@@ -224,19 +237,21 @@ export async function buildTombstoneIndex(
   let isShallow = false;
   try {
     const dotGit = path.join(repoRoot, '.git');
-    if (fs.existsSync(dotGit)) {
+    const st = fs.lstatSync(dotGit);
+    if (!st.isSymbolicLink() && (st.isDirectory() || st.isFile())) {
       hasDotGit = true;
-      const st = fs.lstatSync(dotGit);
       let gitDir = dotGit;
       if (st.isFile()) {
-        const txt = fs.readFileSync(dotGit, 'utf8');
+        const dotGitBuf = readFileNoFollowSync(dotGit, 4096);
+        const txt = dotGitBuf ? dotGitBuf.toString('utf8') : '';
         const m = /^gitdir:\s*(.+)$/m.exec(txt);
         if (m) gitDir = path.resolve(repoRoot, m[1].trim());
       }
       let commonDir = gitDir;
       const commonDirFile = path.join(gitDir, 'commondir');
-      if (fs.existsSync(commonDirFile)) {
-        const rel = fs.readFileSync(commonDirFile, 'utf8').trim();
+      const commonBuf = readFileNoFollowSync(commonDirFile, 4096);
+      if (commonBuf) {
+        const rel = commonBuf.toString('utf8').trim();
         if (rel) commonDir = path.resolve(gitDir, rel);
       }
       if (fs.existsSync(path.join(gitDir, 'shallow')) || fs.existsSync(path.join(commonDir, 'shallow'))) {
@@ -261,7 +276,7 @@ export async function buildTombstoneIndex(
     try {
       const { stdout: countOut } = await execFileAsync(
         'git',
-        ['rev-list', '--count', '--min-parents=1', '-n', '10', 'HEAD'],
+        [...SAFE_GIT_FLAGS, 'rev-list', '--count', '--min-parents=1', '-n', '10', 'HEAD'],
         { cwd: repoRoot, timeout: 8000 }
       );
       const parentedCount = Number(countOut.trim()) || 0;
@@ -288,7 +303,9 @@ export async function buildTombstoneIndex(
     const { stdout } = await execFileAsync(
       'git',
       [
+        ...SAFE_GIT_FLAGS,
         'log',
+        ...SAFE_GIT_DIFF_FLAGS,
         '-n',
         '200',
         '--min-parents=1',

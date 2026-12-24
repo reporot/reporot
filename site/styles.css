@@ -368,6 +368,12 @@ h3 {
 .t-dim { color: var(--text-dim); }
 
 /* Sections & Grids */
+.anchor-offset {
+  display: block;
+  height: 0;
+  scroll-margin-top: 84px;
+}
+
 .section {
   padding: 3.75rem 0;
   border-bottom: 1px solid var(--border);

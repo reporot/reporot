@@ -1,11 +1,19 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import {
   filterFindingsByBaseline,
   finalizeFindings,
+  readFileNoFollowSync,
+  SAFE_GIT_DIFF_FLAGS,
+  SAFE_GIT_FLAGS,
+  toPosixRelPath,
   type BaselineFile,
   type Finding,
 } from '../../protocol/index.js';
+
+const execFileAsync = promisify(execFile);
 import {
   auditSingleDocument,
   detectCrossAgentHarnessConflicts,
@@ -33,6 +41,8 @@ export interface ExposedContractSurface {
   cliFlagsAndRoutesCount: number;
   typedSchemaFieldsCount: number;
   docReferencedSymbolsCount: number;
+  mcpServersCount?: number;
+  recentCodeOnlyContractCommits?: number;
 }
 
 export interface DocsTimingsMs {
@@ -66,7 +76,73 @@ export interface AuditRepoDocsOptions {
   strict?: boolean;
   respectBaseline?: boolean;
   baselineOverride?: BaselineFile | null;
+  skipExposedSurface?: boolean;
   onProgress?: (statusText: string) => void;
+}
+
+const CONTRACT_FILE_EXT_RE = /\.(?:ts|tsx|js|mjs|cjs|py|go|rs|prisma|sql)$/i;
+const TEST_OR_BUILD_PATH_RE =
+  /(?:^|\/)(?:tests?|__tests__|spec|benchmark|fixtures|__fixtures__|dist|build|out|vendor|node_modules|reporot-fixes)\//i;
+const TEST_BASENAME_RE = /(?:\.test\.|\.spec\.|_test\.go$|^test_)/i;
+
+/**
+ * Count how many of the last 20 non-merge commits touched source/schema/MCP contract files
+ * while modifying 0 documentation/harness files (read-only L1->L2 visibility; `< 20ms`).
+ */
+async function countRecentCodeOnlyContractCommits(realRepoRoot: string): Promise<number> {
+  try {
+    if (!fs.existsSync(path.join(realRepoRoot, '.git'))) return 0;
+    const { stdout } = await execFileAsync(
+      'git',
+      [
+        ...SAFE_GIT_FLAGS,
+        'log',
+        ...SAFE_GIT_DIFF_FLAGS,
+        '-n',
+        '20',
+        '--min-parents=1',
+        '--no-merges',
+        '--name-only',
+        '--format=format:---RR_COMMIT---',
+      ],
+      { cwd: realRepoRoot, timeout: 3000, maxBuffer: 2 * 1024 * 1024 }
+    );
+    let count = 0;
+    for (const block of stdout.split('---RR_COMMIT---')) {
+      const files = block.split(/\r?\n/).map((s) => toPosixRelPath(s.trim())).filter(Boolean);
+      if (files.length === 0) continue;
+      let touchedContract = false;
+      let touchedDoc = false;
+      for (const rel of files) {
+        if (isActiveDocOrHarnessFile(rel)) {
+          touchedDoc = true;
+          break;
+        }
+        if (TEST_OR_BUILD_PATH_RE.test(rel) || TEST_BASENAME_RE.test(path.posix.basename(rel))) continue;
+        if (CONTRACT_FILE_EXT_RE.test(rel) || rel === '.mcp.json' || /openapi|swagger/i.test(rel)) {
+          touchedContract = true;
+        }
+      }
+      if (touchedContract && !touchedDoc) count++;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function countMcpConfigServersSafe(realRepoRoot: string): number {
+  const buf = readFileNoFollowSync(path.join(realRepoRoot, '.mcp.json'), 512_000);
+  if (!buf) return 0;
+  try {
+    const parsed = JSON.parse(buf.toString('utf8')) as Record<string, unknown>;
+    if (parsed.mcpServers && typeof parsed.mcpServers === 'object') {
+      return Object.keys(parsed.mcpServers as Record<string, unknown>).length;
+    }
+  } catch {
+    // malformed .mcp.json
+  }
+  return 0;
 }
 
 /**
@@ -76,7 +152,8 @@ export interface AuditRepoDocsOptions {
 export function measureExposedContractSurface(
   inventory: RepoInventory,
   parsedDocs: ParsedMarkdownDoc[],
-  precomputedDocWords?: ReadonlySet<string>
+  precomputedDocWords?: ReadonlySet<string>,
+  recentCodeOnlyContractCommits = 0
 ): ExposedContractSurface {
   const exportedSymbols = new Set<string>();
   const envVars = new Set<string>();
@@ -230,21 +307,25 @@ export function measureExposedContractSurface(
     }
   }
 
+  const mcpServersCount = countMcpConfigServersSafe(inventory.realRepoRoot);
+
   return {
     exportedSymbolsCount: exportedSymbols.size,
     envVarsCount: envVars.size,
     cliFlagsAndRoutesCount: flagsAndRoutes.size,
     typedSchemaFieldsCount,
     docReferencedSymbolsCount,
+    mcpServersCount,
+    recentCodeOnlyContractCommits,
   };
 }
 
 export function loadRepoBaselineIfPresent(repoRoot: string): BaselineFile | null {
   const baselinePath = path.join(repoRoot, '.reporot-baseline.json');
   try {
-    const lst = fs.lstatSync(baselinePath);
-    if (lst.isSymbolicLink() || !lst.isFile() || lst.size > 2_097_152) return null;
-    const raw = JSON.parse(fs.readFileSync(baselinePath, 'utf8')) as BaselineFile;
+    const buf = readFileNoFollowSync(baselinePath, 2_097_152);
+    if (!buf) return null;
+    const raw = JSON.parse(buf.toString('utf8')) as BaselineFile;
     if (raw && raw.schemaVersion === 1 && Array.isArray(raw.entries)) {
       return raw;
     }
@@ -343,8 +424,29 @@ export async function auditRepoDocs(options: AuditRepoDocsOptions): Promise<Docs
   // Release parsed doc AST/text buffers before measuring contract surface so Peak RSS stays minimal
   parsedDocs.length = 0;
 
-  options.onProgress?.('Engine 2: measuring exposed contract surface...');
-  const exposedSurface = measureExposedContractSurface(inventory, parsedDocs, docWordsSet);
+  let exposedSurface: ExposedContractSurface;
+  if (options.skipExposedSurface) {
+    exposedSurface = {
+      exportedSymbolsCount: 0,
+      envVarsCount: 0,
+      cliFlagsAndRoutesCount: 0,
+      typedSchemaFieldsCount: 0,
+      docReferencedSymbolsCount: 0,
+      mcpServersCount: 0,
+      recentCodeOnlyContractCommits: 0,
+    };
+  } else {
+    options.onProgress?.('Engine 2: measuring exposed contract surface...');
+    const recentCodeOnlyContractCommits = await countRecentCodeOnlyContractCommits(
+      inventory.realRepoRoot
+    );
+    exposedSurface = measureExposedContractSurface(
+      inventory,
+      parsedDocs,
+      docWordsSet,
+      recentCodeOnlyContractCommits
+    );
+  }
   const tEnd = performance.now();
 
   return {

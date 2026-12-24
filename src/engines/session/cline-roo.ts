@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { openReadNoFollowAsync } from '../../protocol/index.js';
 import {
   HARNESS_EDIT_RE,
   type ExtractedToolCall,
@@ -115,18 +116,22 @@ async function readBoundedJsonNonSymlink(filePath: string, maxBytes: number): Pr
   bytesRead: number;
   mtimeMs: number;
 } | null> {
-  const st = await safeLstatNonSymlink(filePath);
-  if (!st || !st.isFile() || st.size <= 0 || st.size > maxBytes) return null;
+  const opened = await openReadNoFollowAsync(filePath);
+  if (!opened) return null;
+  const { fh, stat } = opened;
   try {
-    const buf = await fs.promises.readFile(filePath);
+    if (stat.size <= 0 || stat.size > maxBytes) return null;
+    const buf = await fh.readFile();
     if (buf.length > maxBytes) return null;
     return {
       parsed: JSON.parse(buf.toString('utf8')),
       bytesRead: buf.length,
-      mtimeMs: st.mtimeMs,
+      mtimeMs: stat.mtimeMs,
     };
   } catch {
     return null;
+  } finally {
+    await fh.close().catch(() => {});
   }
 }
 
@@ -134,9 +139,10 @@ async function probeFilePrefixForCwd(
   filePath: string,
   probeBuf: Buffer
 ): Promise<{ cwd: string | null; bytesProbed: number }> {
-  let fd: fs.promises.FileHandle | null = null;
+  const opened = await openReadNoFollowAsync(filePath);
+  if (!opened) return { cwd: null, bytesProbed: 0 };
+  const fd = opened.fh;
   try {
-    fd = await fs.promises.open(filePath, 'r');
     const { bytesRead } = await fd.read(probeBuf, 0, Math.min(CWD_PROBE_BYTES, probeBuf.length), 0);
     if (bytesRead <= 0) return { cwd: null, bytesProbed: 0 };
     const text = probeBuf.toString('utf8', 0, bytesRead);
@@ -148,9 +154,7 @@ async function probeFilePrefixForCwd(
   } catch {
     return { cwd: null, bytesProbed: 0 };
   } finally {
-    if (fd) {
-      await fd.close().catch(() => {});
-    }
+    await fd.close().catch(() => {});
   }
 }
 

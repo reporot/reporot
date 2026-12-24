@@ -79,13 +79,12 @@ test('v1.3.0 Playbook #1: Zero waste + zero docs findings returns empty playbook
     assert.equal(playbook.totalRecoverableUsd, 0);
     assert.equal(formatQuotaRecoveryPlaybook(playbook), '');
 
-    // Verify CLI prints clean Repo Clean Today 4-line teaser and NO Actionable Quota Recovery Playbook
+    // Verify CLI prints clean 3-line Pro Contract Preview and NO Actionable Quota Recovery Playbook
     const { stdout } = await execFileAsync(process.execPath, [CLI_DIST_PATH, repoDir], {
       env: { ...process.env, CLAUDE_CONFIG_DIR: claudeDir, CODEX_HOME: codexDir },
     });
     assert.ok(!stdout.includes('Actionable Quota Recovery Playbook'));
-    const cleanBoxHeader = '┌─ ✓ Repo Clean Today — Lock PR Contracts Against Re-Rot ───────────────';
-    assert.ok(stdout.includes(cleanBoxHeader), `Expected clean 4-line header in:\n${stdout}`);
+    assert.ok(stdout.includes('✓ L1 Clean Today · Pro Contract Preview'), `Expected clean 3-line header in:\n${stdout}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -639,42 +638,49 @@ test('v1.3.0 Security #4: Anti-prompt-injection (fence/backtick/newline/BiDi/XML
   }
 });
 
-test('v1.3.0 Teaser #5: State-aware 4-line contract teaser switches header on 0 findings while staying 4 lines & <100 cols', () => {
+test('v1.3.0 Teaser #5: State-aware 3-line read-only Pro Contract Preview switches header on 0 findings while staying 3 lines & <100 cols', () => {
   const surface = {
     exportedSymbolsCount: 48,
     docReferencedSymbolsCount: 19,
     envVarsCount: 1,
     cliFlagsAndRoutesCount: 12,
     typedSchemaFieldsCount: 24,
+    mcpServersCount: 2,
+    recentCodeOnlyContractCommits: 5,
   };
 
   const dirtyBox = formatExposedContractTeaser(surface, { docsFindingsCount: 3 });
   const dirtyLines = dirtyBox.split('\n');
-  assert.equal(dirtyLines.length, 4);
+  assert.equal(dirtyLines.length, 3);
   assert.equal(
     dirtyLines[0],
-    '┌─ Exposed Contract Surface (Unguarded by L1 Existence Checks) ─────────'
+    'Pro Contract Preview: 5/20 recent src/schema commits w/ 0 doc edits (unguarded by L1)'
   );
   assert.ok(dirtyLines[1].includes('1 env var ·'));
-  assert.ok(dirtyLines[3].includes(BRAND_WATERMARK));
+  assert.ok(dirtyLines[1].includes('2 MCP'));
+  assert.ok(dirtyLines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
+  assert.ok(dirtyLines[2].includes('$0/seat'));
   for (const line of dirtyLines) {
     assert.ok(line.length < 100, `Dirty teaser line >= 100 cols (${line.length}): ${line}`);
   }
 
-  const cleanBox = formatExposedContractTeaser(surface, { docsFindingsCount: 0 });
+  const cleanBox = formatExposedContractTeaser(
+    { ...surface, recentCodeOnlyContractCommits: 0 },
+    { docsFindingsCount: 0 }
+  );
   const cleanLines = cleanBox.split('\n');
-  assert.equal(cleanLines.length, 4);
+  assert.equal(cleanLines.length, 3);
   assert.equal(
     cleanLines[0],
-    '┌─ ✓ Repo Clean Today — Lock PR Contracts Against Re-Rot ───────────────'
+    '✓ L1 Clean Today · Pro Contract Preview (read-only surface unguarded by L1)'
   );
-  assert.ok(cleanLines[3].includes(BRAND_WATERMARK));
+  assert.ok(cleanLines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
   for (const line of cleanLines) {
     assert.ok(line.length < 100, `Clean teaser line >= 100 cols (${line.length}): ${line}`);
   }
 });
 
-test('v1.3.0 Site #6: Landing page hero Recovery Playbook math, 3-Step Value Bridge, B2B ROI Strip, and 375px mobile CSS safeguards', () => {
+test('v1.3.0 Site #6: Landing page hero Recovery Playbook math, 3-Step Value Bridge, $92 Unlimited Seats ROI Strip, Source-Available harden-runner CI, and 375px CSS safeguards', () => {
   const siteHtmlPath = path.resolve(THIS_DIR, '..', 'site', 'index.html');
   const siteCssPath = path.resolve(THIS_DIR, '..', 'site', 'styles.css');
   const html = fs.readFileSync(siteHtmlPath, 'utf8');
@@ -689,23 +695,30 @@ test('v1.3.0 Site #6: Landing page hero Recovery Playbook math, 3-Step Value Bri
   assert.ok(html.includes('npx reporot fix . --apply'));
   assert.ok(!html.includes('--fix '), 'Must never regress to invalid --fix CLI flag');
 
-  // 2. 3-Step Value Bridge positioned above #tiers
+  // 2. 3-Step Value Bridge positioned above #tiers and #pricing anchor present
   const bridgeIdx = html.indexOf('id="value-bridge"');
   const tiersIdx = html.indexOf('id="tiers"');
+  const pricingIdx = html.indexOf('id="pricing"');
   assert.ok(bridgeIdx > 0 && tiersIdx > bridgeIdx, 'Expected #value-bridge directly above #tiers');
+  assert.ok(pricingIdx > tiersIdx, 'Expected #pricing anchor inside #tiers');
   assert.ok(html.includes('Expose the Bleed'));
   assert.ok(html.includes('Clean to Zero Rot'));
   assert.ok(html.includes('Stop Tomorrow&#39;s PR From Re-Rotting'));
 
-  // 3. B2B ROI Strip comparing Manual PR Review vs Cloud LLM PR Bots ($3,600+/yr) vs @reporot/pro ($92 One-Time)
+  // 3. B2B ROI Strip comparing CodeRabbit / Cloud LLM PR Bots ($2,880–$8,640/yr) vs @reporot/pro ($92 One-Time Unlimited Seats)
   assert.ok(html.includes('class="roi-strip"'));
   assert.ok(html.includes('Manual PR Review'));
-  assert.ok(html.includes('Cloud LLM PR Bots'));
-  assert.ok(html.includes('$3,600+/yr'));
+  assert.ok(html.includes('CodeRabbit / Cloud LLM PR Bots'));
+  assert.ok(html.includes('$2,880–$8,640/yr'));
   assert.ok(html.includes('$92 One-Time'));
+  assert.ok(html.includes('Unlimited Seats'));
+  assert.ok(html.includes('Source-Available'));
+  assert.ok(html.includes('step-security/harden-runner@v2'));
+  assert.ok(html.includes('egress-policy: block'));
   assert.ok(html.includes('Creem.io MoR'));
 
-  // 4. Mobile 375px CSS safeguards (.roi-strip 1-col collapse, .badge wrapping, inline code overflow-wrap)
+  // 4. Mobile 375px CSS safeguards (.roi-strip 1-col collapse, .badge wrapping, .anchor-offset, inline code overflow-wrap)
+  assert.match(css, /\.anchor-offset\s*\{[\s\S]*?display:\s*block[\s\S]*?scroll-margin-top:\s*84px/);
   assert.match(css, /\.roi-strip\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /@media\s*\(max-width:\s*920px\)[\s\S]*?\.roi-strip\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /\.badge\s*\{[\s\S]*?max-width:\s*100%/);
@@ -727,11 +740,13 @@ test('v1.3.0 Red-Team Regressions #7: Monotonic S-01 1h math, per-turn S-05/Caus
       envVarsCount: 12_500,
       cliFlagsAndRoutesCount: 18_900,
       typedSchemaFieldsCount: 95_000,
+      mcpServersCount: 18,
+      recentCodeOnlyContractCommits: 20,
     },
     { docsFindingsCount: 0 }
   );
   const hugeLines = hugeTeaser.split('\n');
-  assert.equal(hugeLines.length, 4);
+  assert.equal(hugeLines.length, 3);
   for (const line of hugeLines) {
     assert.ok(line.length < 100, `Expected <100 cols on huge monorepo teaser, got ${line.length}: ${line}`);
   }

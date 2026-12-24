@@ -1,4 +1,98 @@
 import crypto from 'node:crypto';
+import os from 'node:os';
+
+export * from './safe-fs.js';
+
+/**
+ * Hardened global flags prepended to every local read-only `git` subprocess call to prevent
+ * untrusted `.git/config` RCE via `core.fsmonitor`, `core.hooksPath`, `diff.external`,
+ * `core.sshCommand`, `core.alternateRefsCommand`, `protocol.file`, `protocol.ext`, or pagers.
+ */
+export const SAFE_GIT_FLAGS: readonly string[] = [
+  '--no-pager',
+  '-c',
+  'core.fsmonitor=',
+  '-c',
+  `core.hooksPath=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`,
+  '-c',
+  'protocol.file.allow=never',
+  '-c',
+  'protocol.ext.allow=never',
+  '-c',
+  'diff.external=',
+  '-c',
+  'core.sshCommand=false',
+  '-c',
+  'core.alternateRefsCommand=',
+] as const;
+
+/**
+ * Subcommand-scoped safety flags appended directly after `git diff` / `git log` to block
+ * external diff drivers and textconv filters defined in untrusted repositories.
+ */
+export const SAFE_GIT_DIFF_FLAGS: readonly string[] = ['--no-ext-diff', '--no-textconv'] as const;
+
+const INVISIBLE_SMUGGLING_RE =
+  /[\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+
+const UNIX_GENERIC_HOME_RE = /(?<![A-Za-z0-9_.:/-])\/(?:Users|home)\/[A-Za-z0-9._-]+(?=[/\\]|$)/g;
+const WIN_GENERIC_HOME_RE = /(?<![A-Za-z0-9_.:\\/-])[A-Za-z]:\\Users\\[A-Za-z0-9._-]+(?=[\\/]|$)/gi;
+
+const SECRET_TOKEN_RE =
+  /(?<![A-Za-z0-9_-])(?:sk-(?:ant-[A-Za-z0-9_-]{12,}|proj-[A-Za-z0-9_-]{16,}|[A-Za-z0-9]{20,})|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|creem_(?:live|test)_[A-Za-z0-9_-]{8,}|rprot_v1_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]*)?)/g;
+
+const BEARER_TOKEN_RE = /(?<![A-Za-z0-9_-])(Bearer\s+)[A-Za-z0-9._~+/-]{16,}=*/g;
+
+function escapeRegexLiteral(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function compileHomeDirRegexes(rawHome: string): RegExp[] {
+  const trimmed = rawHome.trim().replace(/[\\/]+$/, '');
+  if (trimmed.length <= 3 || trimmed === '/' || /^[A-Za-z]:$/.test(trimmed)) {
+    return [];
+  }
+  const variants = new Set<string>([trimmed]);
+  const posixForm = trimmed.replace(/\\/g, '/');
+  variants.add(posixForm);
+  const out: RegExp[] = [];
+  for (const v of variants) {
+    if (v.length <= 3) continue;
+    out.push(new RegExp(`(?<![A-Za-z0-9_.:/-])${escapeRegexLiteral(v)}(?=[/\\\\]|$)`, 'g'));
+  }
+  return out;
+}
+
+const DEFAULT_HOME_DIR = (() => {
+  try {
+    return os.homedir();
+  } catch {
+    return '';
+  }
+})();
+const DEFAULT_HOME_REGEXES = compileHomeDirRegexes(DEFAULT_HOME_DIR);
+
+/**
+ * Strip invisible Unicode Tag (`U+E0000–U+E007F`), Variation Selector Supplement (`U+E0100–U+E01EF`),
+ * zero-width / BiDi trojan-source characters, mask host `$HOME` paths to `~`, and redact common API/token secrets.
+ */
+export function sanitizeForOutput(raw: string, homeDir?: string): string {
+  if (!raw) return '';
+  let out = raw.replace(INVISIBLE_SMUGGLING_RE, '');
+
+  const homeRegexes =
+    homeDir === undefined ? DEFAULT_HOME_REGEXES : compileHomeDirRegexes(homeDir);
+  for (const re of homeRegexes) {
+    re.lastIndex = 0;
+    out = out.replace(re, '~');
+  }
+
+  out = out.replace(UNIX_GENERIC_HOME_RE, '~');
+  out = out.replace(WIN_GENERIC_HOME_RE, '~');
+  out = out.replace(SECRET_TOKEN_RE, '[REDACTED]');
+  out = out.replace(BEARER_TOKEN_RE, '$1[REDACTED]');
+  return out;
+}
 
 export type SessionRuleId = 'S-01' | 'S-02' | 'S-03' | 'S-04' | 'S-05' | 'S-06';
 
@@ -95,7 +189,7 @@ export function slugifyHeading(rawHeading: string | undefined | null): string {
 
 /**
  * Authoritative line-number-free quadruple (+ ordinal) fingerprint shared unidirectionally
- * between public L1 (`reporot`) and closed-source L2 (`@reporot/pro`).
+ * between public L1 (`reporot`) and Source-Available L2 (`@reporot/pro`).
  *
  * Formula (v3.2 Spec 2.2.1):
  * sha256("${ruleId}|${posixRelDocPath}|${nearestHeadingSlug}|${canonicalEntity}|${ordinalWithinHeading}").slice(0, 16)

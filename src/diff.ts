@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { SAFE_GIT_DIFF_FLAGS, SAFE_GIT_FLAGS } from './protocol/index.js';
 import {
   discoverSafeRepoInventory,
   isActiveDocOrHarnessFile,
@@ -37,15 +38,16 @@ export async function runLexicalDiffHook(
   let namesOut = '';
 
   for (const candidate of [baseRef, 'HEAD~1']) {
+    if (!candidate || candidate.startsWith('-')) continue;
     try {
       const { stdout: nOut } = await execFileAsync(
         'git',
-        ['diff', '--name-only', `${candidate}...HEAD`],
+        [...SAFE_GIT_FLAGS, 'diff', ...SAFE_GIT_DIFF_FLAGS, '--name-only', `${candidate}...HEAD`, '--'],
         { cwd: inventory.realRepoRoot, timeout: 8000 }
       );
       const { stdout: pOut } = await execFileAsync(
         'git',
-        ['diff', '-U0', `${candidate}...HEAD`],
+        [...SAFE_GIT_FLAGS, 'diff', ...SAFE_GIT_DIFF_FLAGS, '-U0', `${candidate}...HEAD`, '--'],
         { cwd: inventory.realRepoRoot, timeout: 8000, maxBuffer: 16 * 1024 * 1024 }
       );
       effectiveBase = candidate;
