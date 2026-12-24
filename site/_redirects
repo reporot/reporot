@@ -1,14 +1,9 @@
-# Cloudflare Pages canonical redirects and clean URL rules
-# Primary domain: https://reporot.com
+# Cloudflare Pages redirect notes:
+# - Primary domain: https://reporot.com (trailing-slash canonical directories)
+# - Cloudflare Pages serves static directories (/portal/, /guides/*/) with automatic
+#   308 redirects from non-trailing-slash URLs and ignores `_redirects` for existing assets.
+# - Host-level redirects (www.reporot.com/* -> https://reporot.com/* 301) must be
+#   configured in Cloudflare Zone Redirect Rules (Single Redirects).
 
-https://reporot.dev/* https://reporot.com/:splat 301!
-https://www.reporot.dev/* https://reporot.com/:splat 301!
-https://www.reporot.com/* https://reporot.com/:splat 301!
-
-/portal /portal/index.html 200
-/terms /terms/index.html 200
-/privacy /privacy/index.html 200
-/refund /refund/index.html 200
-/guides/cursor-rules-md-vs-mdc /guides/cursor-rules-md-vs-mdc/index.html 200
-/guides/claude-code-5-minute-cache-cliff /guides/claude-code-5-minute-cache-cliff/index.html 200
-/guides/prevent-stale-claude-md-agents-md /guides/prevent-stale-claude-md-agents-md/index.html 200
+https://reporot.dev/* https://reporot.com/:splat 301
+https://www.reporot.dev/* https://reporot.com/:splat 301
