@@ -151,7 +151,7 @@
         <details class="card" aria-labelledby="airgap-heading">
           <summary id="airgap-heading">
             <span class="badge badge-amber" style="margin-right: 0.5rem;">Step 3 · Optional Air-Gapped CI Bundle</span>
-            Standalone Offline Archive (<code>./vendor/reporot-pro-1.0.0.tgz</code>) — Skip for standard GitHub-hosted runners
+            Standalone Offline Archive (<code>./vendor/reporot-pro-1.0.1.tgz</code>) — Skip for standard GitHub-hosted runners
           </summary>
           <div class="form-stack">
             <p class="section-sub">
@@ -165,13 +165,13 @@
             <label class="checkbox-row" for="eu-waiver">
               <input id="eu-waiver" type="checkbox">
               <span>
-                <strong>EU Directive 2011/83/EU Article 16(m) Express Consent:</strong> I expressly request immediate full digital delivery of the standalone offline <code>reporot-pro-1.0.0.tgz</code> commercial archive and acknowledge that by initiating this download I lose my statutory 14-day right of withdrawal as detailed in the <a href="/refund/">Refund Policy</a>.
+                <strong>EU Directive 2011/83/EU Article 16(m) Express Consent:</strong> I expressly request immediate full digital delivery of the standalone offline <code>reporot-pro-1.0.1.tgz</code> commercial archive and acknowledge that by initiating this download I lose my statutory 14-day right of withdrawal as detailed in the <a href="/refund/">Refund Policy</a>.
               </span>
             </label>
 
             <div class="hero-actions" style="margin-bottom: 0;">
               <button class="btn btn-primary" type="button" id="airgap-btn" disabled>
-                Download ./vendor/reporot-pro-1.0.0.tgz
+                Download ./vendor/reporot-pro-1.0.1.tgz
               </button>
             </div>
 
@@ -499,7 +499,7 @@
           }
 
           var blob = await res.blob();
-          var filename = "reporot-pro-1.0.0.tgz";
+          var filename = "reporot-pro-1.0.1.tgz";
           var disp = res.headers.get("Content-Disposition") || "";
           var match = disp.match(/filename="?([^";]+)"?/i);
           if (match && match[1]) filename = match[1];

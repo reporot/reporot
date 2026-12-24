@@ -123,7 +123,7 @@ jobs:
       - uses: reporot/reporot-action@v1
         with:
           license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}
-          tarball-path: ./vendor/reporot-pro-1.0.0.tgz # private repos only
+          tarball-path: ./vendor/reporot-pro-1.0.1.tgz # private repos only
 ```
 
 | Capability | L1 `npx reporot` (MIT · `$0`) | L2 `@reporot/pro` (Source-Available · `reporot/reporot-action@v1`) |
