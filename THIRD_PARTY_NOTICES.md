@@ -32,9 +32,9 @@ All benchmark suites, repositories, source files, schema definitions, migration 
 - They contain no third-party proprietary code, no copied repository artifacts, no personal data, and no real credentials or secrets.
 - Every fixture pair (`base/` -> `head/`) is distributed under the repository's MIT License for reproducible verification of recall, precision, zero-false-positive negative controls, and line-number-free baseline ratchet stability.
 
-## Real-World Public MIT Benchmark Attribution (`README.md`)
+## Point-in-Time Static Doc-to-Code Drift Snapshot Attribution (`README.md`)
 
-The *Real-World OSS Rot Benchmark (MIT Corpus)* summary table and `assets/oss-rot-benchmark.svg` card in `README.md` report factual static-analysis metrics (commit SHA, file path, line number, and rule ID) measured locally against ten publicly available **MIT-licensed** open-source repositories:
+The *Point-in-Time Static Doc-to-Code Drift Snapshot (10 MIT Repos)* summary table and `assets/oss-rot-benchmark.svg` card in `README.md` report factual static-analysis metrics (commit SHA, file path, line number, and rule ID) measured locally against ten publicly available **MIT-licensed** open-source repositories:
 
 - `promptfoo/promptfoo` (`f0e8db3c`) — Copyright (c) Promptfoo (MIT License)
 - `sst/opencode` (`0ba8cb07`) — Copyright (c) opencode (MIT License)

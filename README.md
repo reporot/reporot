@@ -42,6 +42,35 @@ npx reporot all  [path] [--ci] [--fail-on high|critical] [--json]
 
 - **Requirements**: `Node.js >= 20.11` (`Node.js >= 22.15` unlocks built-in `node:zlib` streaming for `.jsonl.zst` archives in `~/.codex/archived_sessions`). Custom log paths: `CLAUDE_CONFIG_DIR` / `CODEX_HOME`.
 
+## Zero-Egress CI Template (`step-security/harden-runner@v2`)
+
+Both the MIT CLI and `@reporot/pro` (**Source-Available unminified JS**, zero obfuscation, zero `eval`, zero WASM, `<120KB` `.tgz`, offline Ed25519 verification) run 100% offline inside egress-blocked CI runners:
+
+```yaml
+jobs:
+  reporot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@v2
+        with:
+          egress-policy: block
+          # Zero api.reporot.com or LLM egress; api.github.com:443 posts Sticky PR comment
+          # (for cloud download without ./vendor, also allow api.reporot.com:443)
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: reporot/reporot-action@v1
+        with:
+          license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}
+          tarball-path: ./vendor/reporot-pro-1.0.2.tgz # private repos only
+```
+
 ## Point-in-Time Static Doc-to-Code Drift Snapshot (10 MIT Repos)
 
 Beyond our 28-case synthetic golden suite (`Precision = 100%`, `Negative_FP = 0`), we ran a **point-in-time static doc-to-code drift snapshot** (captured `2026-12-23 UTC`) across **10 high-velocity MIT-licensed AI Agent & DevTools repositories** (`3,003` Markdown & AI harness files total) 100% offline in **13.6 seconds** (`0` LLM tokens, `0` network bytes). **10 out of 10** snapshots carried active documentation or AI harness drift verified against on-disk files and `git` history at the pinned commit SHAs below *(independent factual measurement — RepoRot is not affiliated with, endorsed by, or sponsored by any listed project; see [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md))*:
@@ -99,32 +128,7 @@ Streams `~/.claude/projects/**/*.jsonl`, `~/.codex/{sessions,archived_sessions}`
 
 Local L1 checks whether files and scripts **exist**. In team repos, instructions drift even while files still exist — a PR adds a required parameter, renames an env var, or runs `ALTER TABLE DROP COLUMN` while `CLAUDE.md` / `AGENTS.md` still teaches the old contract.
 
-`@reporot/pro` is delivered as **Source-Available unminified JavaScript** (zero obfuscation, zero `eval`, zero WASM, `<120KB` `.tgz`) so enterprise AppSec teams can inspect every line directly and run it inside strict zero-egress CI via `step-security/harden-runner@v2`:
-
-```yaml
-jobs:
-  reporot:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: step-security/harden-runner@v2
-        with:
-          egress-policy: block
-          # Zero api.reporot.com or LLM egress; api.github.com:443 posts Sticky PR comment
-          # (for cloud download without ./vendor, also allow api.reporot.com:443)
-          allowed-endpoints: >
-            github.com:443
-            api.github.com:443
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: reporot/reporot-action@v1
-        with:
-          license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}
-          tarball-path: ./vendor/reporot-pro-1.0.1.tgz # private repos only
-```
+`@reporot/pro` is delivered as **Source-Available unminified JavaScript** (zero obfuscation, zero `eval`, zero WASM, `<120KB` `.tgz`) so enterprise AppSec teams can inspect every line directly and enforce the [`step-security/harden-runner@v2`](#zero-egress-ci-template-step-securityharden-runnerv2) (`egress-policy: block`) template above.
 
 | Capability | L1 `npx reporot` (MIT · `$0`) | L2 `@reporot/pro` (Source-Available · `reporot/reporot-action@v1`) |
 |---|---|---|

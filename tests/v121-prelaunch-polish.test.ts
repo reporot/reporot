@@ -174,7 +174,7 @@ test('v1.2.1 A-6: D-11 suggestion never recommends symlinks, >=200% Codex quota 
 
     // 3. CLI --version prints 1.2.1, 0-session cold start avoids awkward "~0% peak 5h block", and 4-line contract teaser stays <100 cols without duplicate "(reporot.com)"
     const { stdout: verOut } = await execFileAsync(process.execPath, [CLI_DIST_PATH, '--version']);
-    assert.equal(verOut.trim(), '1.3.0');
+    assert.equal(verOut.trim(), '1.3.1');
 
     fs.writeFileSync(path.join(repoDir, 'src.ts'), 'export const SINGLE_VAR = process.env.ONLY_ONE_VAR;\n', 'utf8');
     const { stdout: zeroSessOut } = await execFileAsync(process.execPath, [CLI_DIST_PATH, repoDir], {
@@ -192,7 +192,7 @@ test('v1.2.1 A-6: D-11 suggestion never recommends symlinks, >=200% Codex quota 
       .slice(0, 3);
     assert.equal(teaserLines.length, 3);
     assert.ok(teaserLines[1].includes('1 env var ·'));
-    assert.ok(teaserLines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
+    assert.ok(teaserLines[2].includes('https://reporot.com/?utm_source=cli_report#pricing'));
     assert.ok(!teaserLines[2].includes(`(${BRAND_WATERMARK})`));
     for (const line of teaserLines) {
       assert.ok(line.length < 100, `Expected teaser line <100 cols, got ${line.length}: ${line}`);

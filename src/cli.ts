@@ -4,6 +4,7 @@ import {
   BRAND_WATERMARK,
   CANONICAL_SITE_URL,
   sanitizeForOutput,
+  sanitizeJsonValue,
   writeFileNoFollowSync,
   type Finding,
   type Severity,
@@ -339,11 +340,11 @@ function printCausalSection(join: CausalWasteJoinReport): void {
 }
 
 function printHelp(): void {
-  console.log(`RepoRot v1.3.0 — Stop AI Harness Rot & Stale Repo Contracts.
+  console.log(`RepoRot v1.3.1 — Stop AI Harness Rot & Stale Repo Contracts.
 
 Usage:
   npx reporot [path]                     Run Engine 1 + Engine 2 + Causal Waste Join
-  npx reporot scan [--agent claude,codex,cline,roo] [--since 30d] [--plan auto|pro|max|ultra|api]
+  npx reporot scan [--agent claude,codex,cline,roo] [--since 30d] [--plan auto|pro|max|max5x|max20x|ultra|api]
   npx reporot docs [path] [--strict]     Run $0-token Harness & Docs Rot Audit (D-01..D-11)
   npx reporot diff [base=origin/main]    Check doc-referenced symbols touched in branch diff
   npx reporot init-ci [path]             Generate GitHub workflow YAML + freeze .reporot-baseline.json
@@ -399,7 +400,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     return 0;
   }
   if (args.subcommand === 'version') {
-    console.log('1.3.0');
+    console.log('1.3.1');
     return 0;
   }
 
@@ -420,7 +421,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       progress.clear();
       const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
       if (args.json) {
-        console.log(JSON.stringify(sessionReport, null, 2));
+        console.log(JSON.stringify(sanitizeJsonValue(sessionReport), null, 2));
       } else {
         printSessionSection(sessionReport);
         const scanPlaybook = buildQuotaRecoveryPlaybook({ session: sessionReport });
@@ -442,7 +443,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       progress.clear();
       const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
       if (args.json) {
-        console.log(JSON.stringify(docsReport, null, 2));
+        console.log(JSON.stringify(sanitizeJsonValue(docsReport), null, 2));
       } else {
         printDocsSection(docsReport);
         console.log(
@@ -463,7 +464,13 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       progress.clear();
       const telemetry = formatRunTelemetryFooter(startedAtIso, startedPerfMs);
       if (args.json) {
-        console.log(JSON.stringify({ diff: diffReport, exposedSurface: docsReport.exposedSurface }, null, 2));
+        console.log(
+          JSON.stringify(
+            sanitizeJsonValue({ diff: diffReport, exposedSurface: docsReport.exposedSurface }),
+            null,
+            2
+          )
+        );
       } else {
         console.log(
           `Diff (${diffReport.baseRef}...HEAD): ${diffReport.changedFilesCount} changed file(s), ${diffReport.touchedDocReferencedSymbols.length} doc-referenced symbol(s) touched (${diffReport.docsUpdatedInBranchCount} doc file(s) updated).`
@@ -491,7 +498,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       const res = await runInitCi(args.targetPath);
       progress.clear();
       if (args.json) {
-        console.log(JSON.stringify(res, null, 2));
+        console.log(JSON.stringify(sanitizeJsonValue(res), null, 2));
       } else {
         console.log(
           sanitizeForOutput(
@@ -513,7 +520,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
       const res = await runSafeFixes({ repoPath: args.targetPath, apply: args.apply });
       progress.clear();
       if (args.json) {
-        console.log(JSON.stringify(res, null, 2));
+        console.log(JSON.stringify(sanitizeJsonValue(res), null, 2));
       } else {
         console.log(
           sanitizeForOutput(
@@ -597,7 +604,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
     if (args.json) {
       console.log(
         JSON.stringify(
-          {
+          sanitizeJsonValue({
             meta: {
               startedAt: startedAtIso,
               completedAt: telemetry.completedAt,
@@ -608,7 +615,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<number> {
             docs: docsReport,
             causalJoin,
             playbook,
-          },
+          }),
           null,
           2
         )

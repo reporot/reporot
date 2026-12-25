@@ -94,6 +94,27 @@ export function sanitizeForOutput(raw: string, homeDir?: string): string {
   return out;
 }
 
+/**
+ * Recursively sanitize every string leaf inside a JSON-serializable value via `sanitizeForOutput`
+ * so `--json` CLI outputs and remediation manifests never leak `$HOME`, secrets, or `U+E0000` tags.
+ */
+export function sanitizeJsonValue<T>(value: T, homeDir?: string): T {
+  if (typeof value === 'string') {
+    return sanitizeForOutput(value, homeDir) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeJsonValue(item, homeDir)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = sanitizeJsonValue(v, homeDir);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export type SessionRuleId = 'S-01' | 'S-02' | 'S-03' | 'S-04' | 'S-05' | 'S-06';
 
 export type DocsRuleId =
@@ -262,7 +283,7 @@ export function buildBaselineFile(findings: Finding[], nowIso = new Date().toISO
   entries.sort((a, b) => a.fingerprint.localeCompare(b.fingerprint));
   return {
     schemaVersion: 1,
-    generatedBy: 'reporot@1.3.0',
+    generatedBy: 'reporot@1.3.1',
     createdAt: nowIso,
     entries,
   };

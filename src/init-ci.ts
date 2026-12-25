@@ -27,7 +27,7 @@ jobs:
   reporot:
     runs-on: ubuntu-latest
     steps:
-      # Optional air-gapped zero-egress hardening (private repos w/ ./vendor/reporot-pro-1.0.0.tgz):
+      # Optional air-gapped zero-egress hardening (private repos w/ ./vendor/reporot-pro-1.0.2.tgz):
       # - uses: step-security/harden-runner@v2
       #   with:
       #     egress-policy: block

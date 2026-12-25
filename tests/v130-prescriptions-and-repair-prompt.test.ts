@@ -658,7 +658,7 @@ test('v1.3.0 Teaser #5: State-aware 3-line read-only Pro Contract Preview switch
   );
   assert.ok(dirtyLines[1].includes('1 env var ·'));
   assert.ok(dirtyLines[1].includes('2 MCP'));
-  assert.ok(dirtyLines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
+  assert.ok(dirtyLines[2].includes('https://reporot.com/?utm_source=cli_report#pricing'));
   assert.ok(dirtyLines[2].includes('$0/seat'));
   for (const line of dirtyLines) {
     assert.ok(line.length < 100, `Dirty teaser line >= 100 cols (${line.length}): ${line}`);
@@ -674,7 +674,7 @@ test('v1.3.0 Teaser #5: State-aware 3-line read-only Pro Contract Preview switch
     cleanLines[0],
     '✓ L1 Clean Today · Pro Contract Preview (read-only surface unguarded by L1)'
   );
-  assert.ok(cleanLines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
+  assert.ok(cleanLines[2].includes('https://reporot.com/?utm_source=cli_report#pricing'));
   for (const line of cleanLines) {
     assert.ok(line.length < 100, `Clean teaser line >= 100 cols (${line.length}): ${line}`);
   }
@@ -716,6 +716,14 @@ test('v1.3.0 Site #6: Landing page hero Recovery Playbook math, 3-Step Value Bri
   assert.ok(html.includes('step-security/harden-runner@v2'));
   assert.ok(html.includes('egress-policy: block'));
   assert.ok(html.includes('Creem.io MoR'));
+  assert.ok(html.includes('Agency / Tech Due-Diligence White-Label? Email'));
+  assert.ok(html.includes('utm_source'));
+
+  // 3b. README pins step-security/harden-runner@v2 above the fold (top half)
+  const readmePath = path.resolve(THIS_DIR, '..', 'README.md');
+  const readme = fs.readFileSync(readmePath, 'utf8');
+  const hardenIdx = readme.indexOf('step-security/harden-runner@v2');
+  assert.ok(hardenIdx > 0 && hardenIdx < readme.length / 2, 'Expected harden-runner template in top half of README.md');
 
   // 4. Mobile 375px CSS safeguards (.roi-strip 1-col collapse, .badge wrapping, .anchor-offset, inline code overflow-wrap)
   assert.match(css, /\.anchor-offset\s*\{[\s\S]*?display:\s*block[\s\S]*?scroll-margin-top:\s*84px/);

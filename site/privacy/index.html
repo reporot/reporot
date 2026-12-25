@@ -39,7 +39,7 @@
       <ul>
         <li><strong>L1 CLI (<code>npx reporot</code>):</strong> Operates entirely offline in local memory with zero outbound telemetry, analytics beacons, or network calls. Local Claude Code / Codex logs and repository files are read strictly in-process, and secret-bearing fields (such as <code>env</code> and <code>headers</code> in <code>.mcp.json</code>) are physically skipped.</li>
         <li><strong>L2 Pro (<code>@reporot/pro</code>):</strong> All 4-language lexical analysis, Git diff inspection, baseline fingerprint matching, and Ed25519 signature verification run locally on your CI runner. When <code>reporot/reporot-action@v1</code> downloads the commercial tarball from <code>api.reporot.com</code>, only your signed <code>rprot_v1_...</code> license token is sent in the authorization header—no code, filenames, diff hunks, or commit messages are sent.</li>
-        <li><strong>Air-Gapped Mode:</strong> Teams vendoring <code>./vendor/reporot-pro-1.0.1.tgz</code> inside private repositories run with zero outbound network traffic of any kind.</li>
+        <li><strong>Air-Gapped Mode:</strong> Teams vendoring <code>./vendor/reporot-pro-1.0.2.tgz</code> inside private repositories run with zero outbound network traffic of any kind.</li>
       </ul>
 
       <h2>2. Minimal Fulfillment Metadata Stored by <code>api.reporot.com</code></h2>

@@ -529,6 +529,6 @@ export function formatExposedContractTeaser(
   return [
     headerLine,
     `Surface: ${expText} exports (${docSymText} in docs) · ${envLabel} · ${flagText} flags/routes · ${schemaText} schema · ${mcpText} MCP`,
-    `Offline PR gate (1-time, $0/seat · \`init-ci\`): ${CANONICAL_SITE_URL}/?src=cli-v13#pricing`,
+    `Offline PR gate (1-time, $0/seat · \`init-ci\`): ${CANONICAL_SITE_URL}/?utm_source=cli_report#pricing`,
   ].join('\n');
 }

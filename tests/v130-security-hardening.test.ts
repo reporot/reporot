@@ -421,12 +421,68 @@ test('T-07 Read-only 3-line Pro Contract Preview counts recent code-only contrac
     assert.equal(lines.length, 3);
     assert.ok(lines[0].includes('1/20 recent src/schema commits w/ 0 doc edits'));
     assert.ok(lines[1].includes('2 MCP'));
-    assert.ok(lines[2].includes('https://reporot.com/?src=cli-v13#pricing'));
+    assert.ok(lines[2].includes('https://reporot.com/?utm_source=cli_report#pricing'));
     assert.ok(!teaser.includes('$92'), 'Immutable CLI binary must not hardcode temporary $92 promo price');
     for (const l of lines) {
       assert.ok(l.length < 100, `Line >= 100 cols (${l.length}): ${l}`);
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('v1.3.1 Security: --json CLI output & reporot-fixes/SUMMARY.json strip U+E0000 tags and mask $HOME / secrets', async () => {
+  const { sanitizeJsonValue } = await import('../dist/protocol.js');
+  const { runSafeFixes } = await import('../dist/index.js');
+  const home = os.homedir();
+  const fakeSk = ['sk', 'proj', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ123456'].join('-');
+  const fakeGhp = ['ghp', '1234567890ABCDEFGHIJKLMNOPQRSTUV'].join('_');
+  const fakeAkia = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+  const payload = {
+    repoRoot: `${home}/secret-work/repo`,
+    nested: [
+      `hidden\u{E0061}\u{E0062}tag ${fakeSk}`,
+      `${fakeGhp} ${fakeAkia}`,
+    ],
+  };
+  const cleaned = sanitizeJsonValue(payload, home);
+  assert.equal(cleaned.repoRoot, '~/secret-work/repo');
+  assert.ok(!cleaned.nested[0].includes('\u{E0061}'));
+  assert.ok(!cleaned.nested[0].includes(fakeSk));
+  assert.ok(!cleaned.nested[1].includes(fakeGhp));
+  assert.ok(!cleaned.nested[1].includes(fakeAkia));
+
+  const tmpRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'reporot-v131-json-')));
+  try {
+    const repoDir = path.join(tmpRoot, 'repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+      GIT_CONFIG_NOSYSTEM: '1',
+    };
+    execFileSync('git', ['init', '-b', 'main'], { cwd: repoDir, env: gitEnv });
+    execFileSync('git', ['config', '--local', 'commit.gpgsign', 'false'], { cwd: repoDir, env: gitEnv });
+    fs.writeFileSync(path.join(repoDir, 'package.json'), '{"name":"t","scripts":{"test":"echo ok"}}\n', 'utf8');
+    fs.writeFileSync(
+      path.join(repoDir, 'CLAUDE.md'),
+      `# Guide\nRun \`npm run missing_script\u{E0069}\` with token \`${fakeSk}\`.\n`,
+      'utf8'
+    );
+    execFileSync('git', ['add', '-A'], { cwd: repoDir, env: gitEnv });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, env: gitEnv });
+
+    const fixRes = await runSafeFixes({ repoPath: repoDir, apply: false });
+    const summaryRaw = fs.readFileSync(path.join(fixRes.outputDir, 'SUMMARY.json'), 'utf8');
+    assert.ok(!summaryRaw.includes('\u{E0069}'), 'SUMMARY.json must strip U+E0000 tags');
+    assert.ok(!summaryRaw.includes(fakeSk), 'SUMMARY.json must redact secret tokens');
+    if (home.length > 3) {
+      assert.ok(!summaryRaw.includes(home), 'SUMMARY.json must mask host $HOME path');
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

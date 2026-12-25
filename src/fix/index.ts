@@ -5,6 +5,7 @@ import {
   ensureContainedDirNoSymlinkSync,
   readFileNoFollowSync,
   sanitizeForOutput,
+  sanitizeJsonValue,
   toPosixRelPath,
   writeContainedFileNoFollowSync,
   type Finding,
@@ -875,7 +876,7 @@ export async function runSafeFixes(params: {
   writeContainedNonSymlinkFile(
     realRepoRoot,
     path.join(outputDir, 'SUMMARY.json'),
-    JSON.stringify(summaryPayload, null, 2) + '\n'
+    JSON.stringify(sanitizeJsonValue(summaryPayload), null, 2) + '\n'
   );
 
   return {
