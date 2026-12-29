@@ -85,11 +85,11 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD" rel="nofollow noopener">Buy Team — $92 One-Time <span style="opacity:0.8; font-weight:500;">(Unlimited Seats · reg. $149)</span></a>
+          <button class="btn btn-primary" type="button" data-checkout-tier="team" data-checkout-code="EARLYBIRD">Buy Team — $92 One-Time <span style="opacity:0.8; font-weight:500;">(Unlimited Seats · reg. $149)</span></button>
           <button class="btn btn-secondary" type="button" data-copy-literal="npx reporot" title="Copy free MIT CLI command" style="border-color: var(--accent-border);">
             <span class="t-dim">$</span><span class="t-green">npx reporot</span><span class="t-dim">· Copy ($0 MIT)</span>
           </button>
-          <a class="btn btn-secondary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD" rel="nofollow noopener">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(Personal User · reg. $79)</span></a>
+          <button class="btn btn-secondary" type="button" data-checkout-tier="indie" data-checkout-code="EARLYBIRD">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(Personal User · reg. $79)</span></button>
           <a class="btn btn-secondary" href="/portal/">License Portal</a>
         </div>
         <p class="section-sub" style="margin-top: -0.5rem; margin-bottom: 1.5rem;">
@@ -253,8 +253,8 @@
               <li>Silent on clean PRs; single idempotent sticky comment with read-only <code>403</code> &amp; offline fallback</li>
             </ul>
             <div class="card-footer" style="flex-wrap: wrap;">
-              <a class="btn btn-primary" href="https://api.reporot.com/v1/checkout?tier=team&amp;code=EARLYBIRD" rel="nofollow noopener">Buy Team — $92 (Unlimited Seats)</a>
-              <a class="btn btn-secondary" href="https://api.reporot.com/v1/checkout?tier=indie&amp;code=EARLYBIRD" rel="nofollow noopener">Buy Indie — $49 (Personal User)</a>
+              <button class="btn btn-primary" type="button" data-checkout-tier="team" data-checkout-code="EARLYBIRD">Buy Team — $92 (Unlimited Seats)</button>
+              <button class="btn btn-secondary" type="button" data-checkout-tier="indie" data-checkout-code="EARLYBIRD">Buy Indie — $49 (Personal User)</button>
               <a class="btn btn-secondary" href="/portal/">License Portal</a>
               <a class="btn btn-secondary" href="#expense-memo">Expense Memo</a>
             </div>
@@ -561,17 +561,56 @@ InfoSec &amp; Procurement Notes:
           }
         });
       });
+      var API_BASE = "https://api.reporot.com";
       var params = new URLSearchParams(window.location.search);
-      var utm = (params.get("utm_source") || params.get("src") || "").trim();
-      if (/^[a-zA-Z0-9._-]{1,48}$/.test(utm)) {
-        document.querySelectorAll('a[href^="https://api.reporot.com/v1/checkout"]').forEach(function (a) {
-          var u = new URL(a.getAttribute("href"));
-          if (!u.searchParams.has("utm_source")) {
-            u.searchParams.set("utm_source", utm);
-            a.setAttribute("href", u.toString());
-          }
+      var rawUtm = (params.get("utm_source") || params.get("src") || "").trim();
+      var utm = /^[a-zA-Z0-9._-]{1,48}$/.test(rawUtm) ? rawUtm : "";
+      var checkoutButtons = Array.prototype.slice.call(document.querySelectorAll("[data-checkout-tier]"));
+      checkoutButtons.forEach(function (btn) {
+        btn.setAttribute("data-orig-html", btn.innerHTML);
+      });
+      function resetCheckoutButtons() {
+        checkoutButtons.forEach(function (btn) {
+          btn.disabled = false;
+          btn.removeAttribute("aria-busy");
+          var orig = btn.getAttribute("data-orig-html");
+          if (orig !== null) btn.innerHTML = orig;
         });
       }
+      window.addEventListener("pageshow", resetCheckoutButtons);
+      checkoutButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          if (btn.disabled) return;
+          var tier = btn.getAttribute("data-checkout-tier");
+          var code = btn.getAttribute("data-checkout-code") || "";
+          checkoutButtons.forEach(function (b) { b.disabled = true; });
+          btn.setAttribute("aria-busy", "true");
+          btn.textContent = "Opening checkout...";
+          var payload = { tier: tier };
+          if (code) payload.code = code;
+          if (utm) payload.utm_source = utm;
+          fetch(API_BASE + "/v1/checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          })
+            .then(function (res) {
+              if (!res.ok) throw new Error("HTTP " + res.status);
+              return res.json();
+            })
+            .then(function (data) {
+              if (data && typeof data.checkout_url === "string" && data.checkout_url.indexOf("https://") === 0) {
+                window.location.assign(data.checkout_url);
+                return;
+              }
+              throw new Error("Missing checkout_url");
+            })
+            .catch(function () {
+              resetCheckoutButtons();
+              window.alert("Checkout is temporarily unavailable. Please retry or email support@reporot.com.");
+            });
+        });
+      });
     })();
   </script>
 </body>
