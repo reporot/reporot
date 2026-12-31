@@ -198,7 +198,7 @@
 
   <script>
     (function () {
-      var API_BASE = "https://api.reporot.com";
+      var PORTAL_API = "https://api.reporot.com/v1/portal/";
       var KEY_PATTERN = /^[A-Z0-9]{5}(?:-[A-Z0-9]{5}){4}$/;
       var REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
       var ORG_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
@@ -357,8 +357,8 @@
         airgapBtn.disabled = !euWaiver.checked;
       });
 
-      async function postJson(path, body) {
-        var res = await fetch(API_BASE + path, {
+      async function postJson(endpoint, body) {
+        var res = await fetch(PORTAL_API + endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
@@ -387,7 +387,7 @@
         exchangeBtn.disabled = true;
         setStatus(exchangeStatus, "info", "Contacting api.reporot.com to issue your permanent offline Ed25519 certificate...");
         try {
-          var data = await postJson("/v1/portal/exchange", { license_key: key });
+          var data = await postJson("exchange", { license_key: key });
           if (renderTokenResult(data)) {
             setStatus(exchangeStatus, "success", "Permanent offline certificate issued. Copy the gh secret command below into your repository.");
           }
@@ -429,7 +429,7 @@
         indieBtn.disabled = true;
         setStatus(indieStatus, "info", "Updating Indie repository hashes and re-signing offline certificate...");
         try {
-          var data = await postJson("/v1/portal/bind", { license_key: key, repos: repos });
+          var data = await postJson("bind", { license_key: key, repos: repos });
           renderTokenResult(data);
           setStatus(indieStatus, "success", "Indie bindings saved (" + repos.join(", ") + "). Update REPOROT_LICENSE_TOKEN with the newly issued token above.");
         } catch (err) {
@@ -457,7 +457,7 @@
         teamBtn.disabled = true;
         setStatus(teamStatus, "info", "Binding GitHub Organization hash and re-signing offline certificate...");
         try {
-          var data = await postJson("/v1/portal/bind", { license_key: key, org: org });
+          var data = await postJson("bind", { license_key: key, org: org });
           renderTokenResult(data);
           setStatus(teamStatus, "success", "Team organization bound to '" + org + "'. Update REPOROT_LICENSE_TOKEN with the newly issued token above.");
         } catch (err) {
@@ -483,7 +483,7 @@
         airgapBtn.disabled = true;
         setStatus(airgapStatus, "info", "Recording EU Art.16(m) delivery consent and fetching standalone archive...");
         try {
-          var res = await fetch(API_BASE + "/v1/portal/download-airgap", {
+          var res = await fetch(PORTAL_API + "download-airgap", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

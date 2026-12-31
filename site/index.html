@@ -561,7 +561,7 @@ InfoSec &amp; Procurement Notes:
           }
         });
       });
-      var API_BASE = "https://api.reporot.com";
+      var API_V1 = "https://api.reporot.com/v1/";
       var params = new URLSearchParams(window.location.search);
       var rawUtm = (params.get("utm_source") || params.get("src") || "").trim();
       var utm = /^[a-zA-Z0-9._-]{1,48}$/.test(rawUtm) ? rawUtm : "";
@@ -589,7 +589,7 @@ InfoSec &amp; Procurement Notes:
           var payload = { tier: tier };
           if (code) payload.code = code;
           if (utm) payload.utm_source = utm;
-          fetch(API_BASE + "/v1/checkout", {
+          fetch(API_V1 + "checkout", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
