@@ -1014,3 +1014,191 @@ details.card[open] > summary {
     font-size: 0.84rem;
   }
 }
+
+/* Guide Direct-Answer TL;DR, Accessible Tables & Native FAQ Accordion */
+.guide-tldr {
+  margin: 1.5rem 0 2rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--accent-border);
+  background: linear-gradient(180deg, rgba(56, 217, 150, 0.09), rgba(20, 26, 36, 0.92));
+}
+
+.guide-tldr-label {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  margin-bottom: 0.45rem;
+}
+
+.guide-tldr p {
+  margin: 0 0 1rem;
+  color: var(--text);
+}
+
+.guide-cta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.table-wrap {
+  container-type: inline-size;
+}
+
+table caption {
+  text-align: left;
+  padding: 0.75rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: #0e131b;
+  border-bottom: 1px solid var(--border);
+}
+
+tbody th {
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  background: transparent;
+}
+
+@container (width < 560px) {
+  .table-stackable,
+  .table-stackable caption,
+  .table-stackable thead,
+  .table-stackable tbody,
+  .table-stackable tr,
+  .table-stackable th,
+  .table-stackable td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .table-stackable thead {
+    display: none;
+  }
+
+  .table-stackable tr {
+    padding: 0.65rem 0.9rem;
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .table-stackable tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table-stackable th,
+  .table-stackable td {
+    padding: 0.35rem 0;
+    border-bottom: 0;
+  }
+
+  .table-stackable tbody th {
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
+    margin-bottom: 0.15rem;
+  }
+
+  .table-stackable td::before {
+    content: attr(data-label) ": ";
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+}
+
+.faq-accordion {
+  margin-top: 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.faq-accordion > h2 {
+  margin-top: 0;
+}
+
+.faq-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  overflow: hidden;
+}
+
+.faq-item > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 1rem 1.15rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item > summary::before {
+  content: "";
+  inline-size: 0.55rem;
+  block-size: 0.55rem;
+  flex-shrink: 0;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(-45deg);
+}
+
+.faq-item[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .faq-item > summary::before {
+    transition: transform 0.2s ease;
+  }
+
+  .faq-item::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+    transition: block-size 0.25s ease, content-visibility 0.25s ease allow-discrete;
+  }
+
+  .faq-item:not([open])::details-content {
+    block-size: 0;
+  }
+}
+
+.faq-body {
+  padding: 0 1.15rem 1.05rem 2.35rem;
+  color: var(--text-muted);
+}
+
+.faq-body p {
+  margin: 0;
+}
+
+.faq-body p + p {
+  margin-top: 0.65rem;
+}
+
+.guide-pro-cta {
+  margin-top: 2rem;
+}
+
+.guide-pro-cta .guide-cta-bar {
+  margin-top: 0.9rem;
+}

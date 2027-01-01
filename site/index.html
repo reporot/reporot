@@ -41,14 +41,14 @@
       },
       {
         "@type": "Offer",
-        "name": "RepoRot Pro Indie One-Time License",
-        "price": "79.00",
+        "name": "RepoRot Pro Indie One-Time License (Early Bird, Tax Included)",
+        "price": "49.00",
         "priceCurrency": "USD"
       },
       {
         "@type": "Offer",
-        "name": "RepoRot Pro Team Organization One-Time License",
-        "price": "149.00",
+        "name": "RepoRot Pro Team Organization One-Time License (Early Bird, Tax Included)",
+        "price": "92.00",
         "priceCurrency": "USD"
       }
     ]
@@ -85,16 +85,16 @@
         </p>
 
         <div class="hero-actions">
-          <button class="btn btn-primary" type="button" data-checkout-tier="team" data-checkout-code="EARLYBIRD">Buy Team — $92 One-Time <span style="opacity:0.8; font-weight:500;">(Unlimited Seats · reg. $149)</span></button>
+          <button class="btn btn-primary" type="button" data-checkout-tier="team">Buy Team — $92 One-Time <span style="opacity:0.8; font-weight:500;">(Unlimited Seats · reg. $149)</span></button>
           <button class="btn btn-secondary" type="button" data-copy-literal="npx reporot" title="Copy free MIT CLI command" style="border-color: var(--accent-border);">
             <span class="t-dim">$</span><span class="t-green">npx reporot</span><span class="t-dim">· Copy ($0 MIT)</span>
           </button>
-          <button class="btn btn-secondary" type="button" data-checkout-tier="indie" data-checkout-code="EARLYBIRD">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(Personal User · reg. $79)</span></button>
+          <button class="btn btn-secondary" type="button" data-checkout-tier="indie">Buy Indie — $49 <span style="opacity:0.72; font-weight:500;">(Personal User · reg. $79)</span></button>
           <a class="btn btn-secondary" href="/portal/">License Portal</a>
         </div>
         <p class="section-sub" style="margin-top: -0.5rem; margin-bottom: 1.5rem;">
-          <span class="badge badge-accent">Launch Early Bird · 38% OFF · $0/Seat Forever</span>
-          First 50 perpetual licenses: <code>EARLYBIRD</code> auto-applies at checkout (<strong>$92.38</strong> Team Org unlimited seats vs. <strong>$2,880–$8,640/yr</strong> seat-tax PR bots · <strong>$48.98</strong> Personal Indie; reverts to $149 / $79 after 50 redemptions).
+          <span class="badge badge-accent">Launch Early Bird · 38% OFF · Tax Included</span>
+          First 50 perpetual licenses (direct pricing, no promo code needed): <strong>$92</strong> Team Org unlimited seats (vs. <strong>$2,880–$8,640/yr</strong> seat-tax PR bots) · <strong>$49</strong> Personal Indie — tax included, reverts to $149 / $79 after launch batch.
         </p>
 
         <div class="terminal-preview" role="region" aria-label="CLI sample output">
@@ -239,7 +239,7 @@
               <span class="price-meta"><strong>Team Org</strong> (<del>$149</del>) · Unlimited Seats</span>
             </div>
             <p class="section-sub" style="margin-top: -0.35rem; margin-bottom: 0.35rem;">
-              Or <strong>$49</strong> Personal Indie (<del>$79</del>, personal GitHub <code>User</code> repos + 3 bound slugs). <code>EARLYBIRD</code> 38% OFF auto-applied on first 50 licenses.
+              Or <strong>$49</strong> Personal Indie (<del>$79</del>, personal GitHub <code>User</code> repos + 3 bound slugs). 38% OFF launch pricing applied directly — tax included, no code needed.
             </p>
             <p class="section-sub">
               <strong>Source-Available unminified JS</strong> (&lt;120KB .tgz, zero WASM, zero obfuscation) — 4-language Declaration &amp; Schema Signature Diff PR gate.
@@ -253,8 +253,8 @@
               <li>Silent on clean PRs; single idempotent sticky comment with read-only <code>403</code> &amp; offline fallback</li>
             </ul>
             <div class="card-footer" style="flex-wrap: wrap;">
-              <button class="btn btn-primary" type="button" data-checkout-tier="team" data-checkout-code="EARLYBIRD">Buy Team — $92 (Unlimited Seats)</button>
-              <button class="btn btn-secondary" type="button" data-checkout-tier="indie" data-checkout-code="EARLYBIRD">Buy Indie — $49 (Personal User)</button>
+              <button class="btn btn-primary" type="button" data-checkout-tier="team">Buy Team — $92 (Unlimited Seats)</button>
+              <button class="btn btn-secondary" type="button" data-checkout-tier="indie">Buy Indie — $49 (Personal User)</button>
               <a class="btn btn-secondary" href="/portal/">License Portal</a>
               <a class="btn btn-secondary" href="#expense-memo">Expense Memo</a>
             </div>
@@ -461,12 +461,12 @@ jobs:
           </article>
 
           <article class="card step-card">
-            <span class="badge">Engine 2 · Cursor Rules</span>
-            <h3><a href="/guides/cursor-rules-md-vs-mdc/">Why Cursor Silently Ignores <code>.md</code> Files in <code>.cursor/rules/</code></a></h3>
+            <span class="badge">Engine 2 · .md vs .mdc</span>
+            <h3><a href="/guides/cursor-rules-md-vs-mdc/">Cursor <code>.md</code> vs <code>.mdc</code> Rules: File Extension, Frontmatter &amp; Silent Failures</a></h3>
             <p class="section-sub">
-              Plain <code>.md</code> files and unclosed YAML frontmatter inside <code>.cursor/rules/</code> sit in Git doing nothing with zero warning—while fighting <code>CLAUDE.md</code> and <code>AGENTS.md</code>.
+              Learn what a <code>.mdc</code> file is, compare <code>.md</code> vs <code>.mdc</code> in <code>.cursor/rules/</code>, configure all 4 YAML frontmatter modes, and auto-migrate broken rules offline.
             </p>
-            <div class="step-cmd"><a href="/guides/cursor-rules-md-vs-mdc/">Read .mdc migration guide &rarr;</a></div>
+            <div class="step-cmd"><a href="/guides/cursor-rules-md-vs-mdc/">Read .md vs .mdc guide &rarr;</a></div>
           </article>
 
           <article class="card step-card">
@@ -499,7 +499,7 @@ jobs:
 
 Product: RepoRot Pro (@reporot/pro) — https://reporot.com
 Billing Entity (Merchant of Record): Creem.io (issues compliant VAT / GST / US Sales Tax invoice at checkout; card statement shows CREEM / REPOROT)
-Amount: [Select one: $92.38 Early Bird / $149 Standard] One-Time Team Organization License — Unlimited Seats &amp; Repos ($0/seat/mo, vs. $2,880–$8,640/yr per-seat cloud PR bots)
+Amount: [Select one: $92 Early Bird (Tax Included) / $149 Standard] One-Time Team Organization License — Unlimited Seats &amp; Repos ($0/seat/mo, vs. $2,880–$8,640/yr per-seat cloud PR bots)
 
 Engineering Justification:
 RepoRot Pro adds a deterministic static contract check to our GitHub Actions PR pipeline across TypeScript, Python, Go, Rust, and SQL/Prisma/OpenAPI/Zod schemas. It blocks merges when code signatures, env vars, CLI flags, or schema fields change without updating CLAUDE.md, AGENTS.md, or team docs—cutting onboarding breakage and wasted AI coding cycles.
