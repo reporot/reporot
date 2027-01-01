@@ -3,6 +3,7 @@
 **Find where Claude Code, Codex, Cline & Roo Code burn your quota — and where `CLAUDE.md`, `AGENTS.md`, and `.cursor/rules` lie to your agents.**
 
 [![npm version](https://img.shields.io/npm/v/reporot.svg)](https://www.npmjs.com/package/reporot)
+[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-reporot--action-orange.svg?logo=github)](https://github.com/marketplace/actions/reporot-contract-harness-gate)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
 [![Runtime Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 [![Execution: 100% Offline](https://img.shields.io/badge/network_egress-0_bytes-blue.svg)](./ARCHITECTURE.md)
@@ -81,7 +82,7 @@ Beyond our 28-case synthetic golden suite (`Precision = 100%`, `Negative_FP = 0`
 
 | MIT Repository & Verified Commit | File & Line Flagged | Rule | Verified Ground-Truth Drift (Disk & `git` History) |
 |---|---|---|---|
-| [**`promptfoo/promptfoo`** @ `f0e8db3c`](https://github.com/promptfoo/promptfoo/blob/f0e8db3c64ac136f1aef3ac3c6d70a8d0d240eb8/src/matchers/AGENTS.md#L3) | [`src/matchers/AGENTS.md:3`](https://github.com/promptfoo/promptfoo/blob/f0e8db3c64ac136f1aef3ac3c6d70a8d0d240eb8/src/matchers/AGENTS.md#L3) | `D-01` · `D-09` | Directs coding agents to `src/evaluator.ts`, which was split into `src/evaluator/index.ts` (`ENOENT` on turn 1); `src/redteam/AGENTS.md:70` also points to lowercase `skill.md` instead of `SKILL.md` (breaking Linux CI), alongside a `21.9 KB` (`416`-line) resident root `AGENTS.md`. <!-- reporot-ignore --> |
+| [**`promptfoo/promptfoo`** @ `f0e8db3c`](https://github.com/promptfoo/promptfoo/blob/f0e8db3c64ac136f1aef3ac3c6d70a8d0d240eb8/src/matchers/AGENTS.md#L3) | [`src/matchers/AGENTS.md:3`](https://github.com/promptfoo/promptfoo/blob/f0e8db3c64ac136f1aef3ac3c6d70a8d0d240eb8/src/matchers/AGENTS.md#L3) | `D-01` · `D-09` | Directs coding agents to `src/evaluator.ts`, which was split into `src/evaluator/index.ts` (`ENOENT` on turn 1); `src/redteam/AGENTS.md:70` also points to lowercase `skill.md` instead of `SKILL.md` (breaking Linux CI; both fixed upstream in [`#13653`](https://github.com/promptfoo/promptfoo/pull/13653)), alongside a `21.9 KB` (`416`-line) resident root `AGENTS.md`. <!-- reporot-ignore --> |
 | [**`sst/opencode`** @ `0ba8cb07`](https://github.com/sst/opencode/blob/0ba8cb07adf79ac1efe4325ba65aa33279d6b28e/packages/desktop/ARCHITECTURE.md#L166) | [`packages/desktop/ARCHITECTURE.md:166`](https://github.com/sst/opencode/blob/0ba8cb07adf79ac1efe4325ba65aa33279d6b28e/packages/desktop/ARCHITECTURE.md#L166) | `D-01` · `D-09` | Referenced by `20.9 KB` `packages/desktop/AGENTS.md` and `20.7 KB` root `AGENTS.md`; instructs agents building dialogs to edit `apps/desktop/src/dialogs/connect.rs`, which Rust refactored into `dialogs/connect/mod.rs` (+ 13 submodules). <!-- reporot-ignore --> |
 | [**`yamadashy/repomix`** @ `f1ce6d62`](https://github.com/yamadashy/repomix/blob/f1ce6d620a39a2ebb32da9f0e325afeb96e05e2f/scripts/memory/README.md#L16-L26) | [`scripts/memory/README.md:16`](https://github.com/yamadashy/repomix/blob/f1ce6d620a39a2ebb32da9f0e325afeb96e05e2f/scripts/memory/README.md#L16-L26) · [`website/README.md:30`](https://github.com/yamadashy/repomix/blob/f1ce6d620a39a2ebb32da9f0e325afeb96e05e2f/website/README.md#L30) | `D-01` | Teaches `npm run leak:quick` / `leak:watch` / `leak:analyze` (renamed in `scripts/memory/package.json` to `test` / `test:continuous` / `test:full`) and `npm run website:build` (absent from every `package.json`), plus dead `.agents/skills` reference `src/core/file/encoding.ts`. <!-- reporot-ignore --> |
 | [**`langchain-ai/langgraphjs`** @ `bb9e12c7`](https://github.com/langchain-ai/langgraphjs/blob/bb9e12c706d215198d4d77c400da400bc737f8e7/CONTRIBUTING.md#L368) | [`CONTRIBUTING.md:368`](https://github.com/langchain-ai/langgraphjs/blob/bb9e12c706d215198d4d77c400da400bc737f8e7/CONTRIBUTING.md#L368) · [`internal/build/README.md:54`](https://github.com/langchain-ai/langgraphjs/blob/bb9e12c706d215198d4d77c400da400bc737f8e7/internal/build/README.md#L54) | `D-01` · `D-07a` | Architecture guide still points to root `src/pregel/index.ts` after monorepo extraction to `libs/langgraph-core/src/pregel/index.ts`; `internal/build/README.md` runs removed `pnpm build:new` 11 times, and `docs/` retains 200+ links to deleted `.ipynb` notebooks. <!-- reporot-ignore --> |
@@ -130,7 +131,7 @@ Local L1 checks whether files and scripts **exist**. In team repos, instructions
 
 `@reporot/pro` is delivered as **Source-Available unminified JavaScript** (zero obfuscation, zero `eval`, zero WASM, `<120KB` `.tgz`) so enterprise AppSec teams can inspect every line directly and enforce the [`step-security/harden-runner@v2`](#zero-egress-ci-template-step-securityharden-runnerv2) (`egress-policy: block`) template above.
 
-| Capability | L1 `npx reporot` (MIT · `$0`) | L2 `@reporot/pro` (Source-Available · `reporot/reporot-action@v1`) |
+| Capability | L1 `npx reporot` (MIT · `$0`) | L2 `@reporot/pro` (Source-Available · [`reporot/reporot-action@v1`](https://github.com/marketplace/actions/reporot-contract-harness-gate)) |
 |---|---|---|
 | Local Claude/Codex/Cline/Roo waste forensics (`S-01..S-06`) & SVG card | Included | Included |
 | Dead paths/scripts, 200-commit deleted symbols, `.mdc` & rule conflicts (`D-01..D-11`) | Included (`--ci` CLI exit code) | Included + line-independent baseline ratchet |
@@ -139,7 +140,7 @@ Local L1 checks whether files and scripts **exist**. In team repos, instructions
 | **`C-03`** Removed CLI `--long-flags` & static HTTP routes | Read-only surface count only | **Blocks on PR** |
 | **`C-04`** Dropped Prisma, OpenAPI, Zod & SQL (`CREATE`/`ALTER TABLE`) fields | Read-only surface count only | **Blocks on PR** |
 | Delivery, auditability & data privacy | Raw terminal log · 100% local | **Source-Available unminified JS · 0 comments when clean; 1 Sticky PR Comment on drift · `harden-runner` air-gap ready (Ed25519 offline)** |
-| Pricing | **Free & Open Source (MIT)** | **One-time perpetual license ($0/seat): $149 Team Org (unlimited seats & repos) / $79 Indie** (**$92 / $49** first 50 w/ `EARLYBIRD` at [reporot.com](https://reporot.com/#pricing) vs. `$2,880–$8,640/yr` per-seat PR bots) |
+| Pricing | **Free & Open Source (MIT)** | **One-time perpetual license (`$0/seat`, tax included): `$92` Team Org** (~~`$149`~~, unlimited seats & repos) / **`$49` Indie** (~~`$79`~~) — 38% OFF Early Bird applied directly, no code needed at [reporot.com](https://reporot.com/#pricing) or [Creem Store](https://www.creem.io/stores/reporot) (vs. `$2,880–$8,640/yr` per-seat PR bots) |
 
 ## Development & License
 

@@ -2,25 +2,68 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>How to Stop CLAUDE.md &amp; AGENTS.md From Rotting in Team Pull Requests — RepoRot</title>
-  <meta name="description" content="Sync tools copy stale rules faster, and cloud LLM PR reviewers drown teams in noisy comments. Block breaking signature, env var, route, and schema drift deterministically offline in <80ms.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stop CLAUDE.md &amp; AGENTS.md Drift in Pull Requests — RepoRot</title>
+  <meta name="description" content="Stop CLAUDE.md and AGENTS.md from rotting after refactors. Compare existence linters, cloud LLM bots, and &lt;80ms offline 4-language PR contract gates.">
   <link rel="canonical" href="https://reporot.com/guides/prevent-stale-claude-md-agents-md/">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141a24' stroke='%2338d996' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2338d996' font-family='monospace' font-weight='700' font-size='14'%3ERR%3C/text%3E%3C/svg%3E">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://reporot.com/guides/prevent-stale-claude-md-agents-md/">
-  <meta property="og:title" content="How to Stop CLAUDE.md &amp; AGENTS.md From Rotting in Team Pull Requests">
-  <meta property="og:description" content="Deterministic 4-language PR contract gate (<80ms, 0 LLM tokens, 0 code egress) for TypeScript, Python, Go, Rust, and SQL/Prisma/Zod/OpenAPI.">
+  <meta property="og:title" content="Stop CLAUDE.md &amp; AGENTS.md Drift in Team Pull Requests">
+  <meta property="og:description" content="Deterministic 4-language PR contract gate (&lt;80ms, 0 LLM tokens, 0 code egress) for TypeScript, Python, Go, Rust, and Prisma/Zod/OpenAPI/SQL.">
   <meta property="og:image" content="https://reporot.com/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "TechArticle",
-    "headline": "How to Stop CLAUDE.md & AGENTS.md From Rotting in Team Pull Requests",
-    "url": "https://reporot.com/guides/prevent-stale-claude-md-agents-md/",
-    "author": { "@type": "Organization", "name": "RepoRot", "url": "https://reporot.com" },
-    "datePublished": "2026-12-21"
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Stop CLAUDE.md & AGENTS.md Drift in Team Pull Requests",
+        "description": "How engineering teams prevent AI instruction files from rotting after code and schema refactors using a deterministic <80ms offline PR contract ratchet.",
+        "url": "https://reporot.com/guides/prevent-stale-claude-md-agents-md/",
+        "author": { "@type": "Organization", "name": "RepoRot", "url": "https://reporot.com" },
+        "datePublished": "2026-12-21",
+        "dateModified": "2027-01-01"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why do CLAUDE.md and AGENTS.md go stale so fast in team repositories?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Developers and coding agents routinely update exported function parameters, environment variables, CLI flags, HTTP routes, or SQL/Prisma schemas without touching CLAUDE.md or AGENTS.md. Because standard CI never checks documentation contracts, stale instructions accumulate silently and mislead future agent sessions."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why aren't AGENTS.md sync tools or file-existence linters enough?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Rule syncers copy stale references across multiple files faster, and file-existence linters miss in-place contract breaks where a file still exists but its exported function arity, env var name, or database column changed."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How is a deterministic PR contract gate different from cloud LLM PR bots?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cloud LLM reviewers charge $24-$72/seat/month ($2,880-$8,640/yr for 10 developers), require exporting private code diffs to third-party APIs, and produce probabilistic comment noise. RepoRot Pro runs deterministically offline in <80ms for a one-time $92 Team Org license ($0/seat), posting zero comments on clean PRs."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can @reporot/pro run in air-gapped CI with zero outbound network egress?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. @reporot/pro ships as readable, unminified Source-Available JS (<120KB) with permanent offline Ed25519 verification and standalone ./vendor tarball support, compatible with step-security/harden-runner@v2 egress-policy: block."
+            }
+          }
+        ]
+      }
+    ]
   }
   </script>
   <link rel="stylesheet" href="../../styles.css">
@@ -34,7 +77,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="/">Home</a>
-        <a href="/#tiers">Pricing</a>
+        <a href="/#pricing">Pricing</a>
         <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a class="nav-cta" href="/portal/">License Portal</a>
       </nav>
@@ -44,30 +87,66 @@
   <main class="prose">
     <div class="container container-narrow">
       <span class="badge badge-accent">CI Architecture Guide · Contract Ratchet C-01..C-04</span>
-      <h1>Stopping <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> Drift in Team Pull Requests</h1>
-      <div class="meta-line">Updated December 21, 2026 · Deterministic Static Lexers vs. Cloud LLM Reviewers</div>
+      <h1>Stop <code>CLAUDE.md</code> &amp; <code>AGENTS.md</code> Drift in Team Pull Requests</h1>
+      <div class="meta-line">Updated January 1, 2027 · Deterministic Static Lexers vs. Cloud LLM Reviewers</div>
 
-      <p>
-        Standardizing on <code>AGENTS.md</code> or using multi-file sync generators solves <em>filename</em> fragmentation, not <em>content rot</em>. Recent repository audits show <strong>10–84%</strong> of symbol references in AI instruction files are stale, and bloated context files increase agent token costs by <strong>&gt;20%</strong> (<code>arXiv:2602.11988</code>).
-      </p>
+      <section class="guide-tldr" aria-label="Quick answer">
+        <div class="guide-tldr-label">Quick Answer — How to keep AI rules accurate in CI</div>
+        <p>
+          Standardizing on <code>AGENTS.md</code> or running rule syncers fixes <em>filename</em> fragmentation, not <em>content rot</em>. To stop PRs from silently breaking documented contracts without paying monthly seat taxes or leaking code to cloud LLMs, freeze legacy debt once in <code>.reporot-baseline.json</code> (MIT) and enforce a deterministic <code>&lt;80ms</code> offline contract ratchet (<code>C-01..C-04</code>) on every PR.
+        </p>
+        <div class="guide-cta-bar">
+          <button class="btn btn-primary btn-sm" type="button" data-copy-literal="npx reporot init-ci">Copy: npx reporot init-ci ($0 MIT)</button>
+          <a class="btn btn-secondary btn-sm" href="https://github.com/marketplace/actions/reporot-contract-harness-gate" target="_blank" rel="noopener noreferrer">GitHub Marketplace Action</a>
+          <a class="btn btn-secondary btn-sm" href="/#pricing">One-Time Pricing ($92/$49)</a>
+        </div>
+      </section>
 
-      <h2>Why Existence Linters and Cloud LLM Reviewers Fall Short</h2>
-      <ul>
-        <li>
-          <strong>Existence checks miss in-place contract breaks:</strong> A file still exists when a PR adds a required 3rd argument to an exported function, renames <code>STRIPE_KEY</code> to <code>BILLING_KEY</code>, removes a CLI flag, or runs <code>ALTER TABLE DROP COLUMN</code>—yet <code>CLAUDE.md</code> now teaches every future agent session a broken contract.
-        </li>
-        <li>
-          <strong>Probabilistic LLM PR bots cannot act as hard <code>exit 1</code> gates:</strong> Sending private diffs to cloud LLM reviewers costs <code>$24–$72/seat/month</code> (<code>$2,880–$8,640/yr</code> for 10 developers), requires InfoSec code-egress approval, and produces non-deterministic comment noise.
-        </li>
-      </ul>
+      <h2>Approach Comparison: Linters vs. Cloud LLM Bots vs. Deterministic Ratchet</h2>
+      <div tabindex="0" role="region" aria-labelledby="ci-compare-caption" class="table-wrap">
+        <table class="table-stackable">
+          <caption id="ci-compare-caption">Comparison of approaches to preventing stale CLAUDE.md and AGENTS.md rules in Pull Requests</caption>
+          <thead>
+            <tr>
+              <th scope="col">Approach</th>
+              <th scope="col">Catches In-Place Breaks?</th>
+              <th scope="col">Code Egress &amp; Noise</th>
+              <th scope="col">Cost (10-Dev Team)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">File-Existence Linters / Rule Syncers</th>
+              <td data-label="In-Place Breaks"><span class="t-red">No</span> — misses signature, env, flag &amp; schema changes</td>
+              <td data-label="Egress &amp; Noise">0 egress; syncers copy stale paths faster</td>
+              <td data-label="Cost">$0</td>
+            </tr>
+            <tr>
+              <th scope="row">Cloud LLM PR Bots (CodeRabbit, etc.)</th>
+              <td data-label="In-Place Breaks"><span class="t-amber">Probabilistic</span> — unreliable as hard <code>exit 1</code> gate</td>
+              <td data-label="Egress &amp; Noise">Exports private diffs to cloud; noisy comments</td>
+              <td data-label="Cost"><span class="t-red">$2,880–$8,640/yr</span> ($24–$72/seat/mo)</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>@reporot/pro</code> Contract Ratchet</th>
+              <td data-label="In-Place Breaks"><span class="t-green">Yes (<code>C-01..C-04</code>)</span> in <code>&lt;80ms</code> offline</td>
+              <td data-label="Egress &amp; Noise"><span class="t-green">0 egress</span> · 0 comments on clean PRs</td>
+              <td data-label="Cost"><span class="t-green">$92 one-time</span> (reg. $149 · tax included · $0/seat)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
       <h2>Two-Layer Deterministic Ratchet (<code>npx reporot init-ci</code>)</h2>
+      <p>
+        Recent repository audits show <strong>10–84%</strong> of symbol references in AI instruction files are stale, and bloated context files increase agent token costs by <strong>&gt;20%</strong> (<code>arXiv:2602.11988</code>). Splitting local cleanup from PR gating eliminates legacy noise:
+      </p>
       <ol>
         <li>
           <strong>Freeze legacy debt once (MIT · Free):</strong> Run <code>npx reporot init-ci</code> locally to snapshot existing static findings into a line-number-independent <code>.reporot-baseline.json</code> and scaffold <code>.github/workflows/reporot.yml</code>.
         </li>
         <li>
-          <strong>Block new breaking contract drift offline (<code>@reporot/pro</code>):</strong> On every PR, <code>reporot/reporot-action@v1</code> diffs base vs. head declarations in <code>&lt;80ms</code> directly on your GitHub runner (0 code egress, offline Ed25519 verification):
+          <strong>Block new breaking contract drift offline (<code>@reporot/pro</code>):</strong> On every PR, <a href="https://github.com/marketplace/actions/reporot-contract-harness-gate" target="_blank" rel="noopener noreferrer"><code>reporot/reporot-action@v1</code></a> diffs base vs. head declarations in <code>&lt;80ms</code> directly on your GitHub runner (0 code egress, unminified Source-Available JS &lt;120KB, offline Ed25519 verification):
           <ul>
             <li><strong><code>C-01</code>:</strong> Public export parameter/arity breaks across TypeScript/JS, Python, Go, and Rust.</li>
             <li><strong><code>C-02</code>:</strong> Removed or renamed <code>SCREAMING_SNAKE_CASE</code> env vars still taught in docs.</li>
@@ -77,11 +156,58 @@
         </li>
       </ol>
 
-      <pre><code># Bootstrap baseline ratchet + GitHub Actions workflow in 10 seconds
-npx reporot init-ci</code></pre>
+      <div class="code-box">
+        <div class="code-box-head">
+          <span>Bootstrap Baseline Ratchet + GitHub Actions Workflow (10 Seconds)</span>
+          <button class="btn btn-sm" type="button" data-copy-target="snippet-init-ci">Copy</button>
+        </div>
+        <pre role="region" aria-label="RepoRot init-ci command and GitHub Actions workflow snippet" tabindex="0"><code id="snippet-init-ci"># 1. Freeze legacy debt &amp; generate .github/workflows/reporot.yml
+npx reporot init-ci
 
-      <div class="callout callout-ok" style="margin-top: 1.5rem;">
-        <strong>One-time perpetual license (no monthly seat tax):</strong> <a href="/#tiers">View Indie &amp; Team one-time pricing on reporot.com</a> (0 comments on clean PRs; 1 idempotent Sticky PR Comment when documented contracts break).
+# 2. Or add reporot/reporot-action@v1 directly to any PR workflow:
+# - uses: reporot/reporot-action@v1
+#   with:
+#     license-token: ${{ secrets.REPOROT_LICENSE_TOKEN }}</code></pre>
+      </div>
+
+      <section class="faq-accordion" aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Frequently Asked Questions: PR Contract Gates</h2>
+
+        <details class="faq-item" open>
+          <summary>Will the PR gate block our builds with hundreds of existing doc warnings?</summary>
+          <div class="faq-body">
+            <p>No. <code>npx reporot init-ci</code> snapshots existing findings into a line-number-independent <code>.reporot-baseline.json</code> ratchet so CI only blocks <em>new</em> breaking drift introduced by incoming Pull Requests.</p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Does <code>@reporot/pro</code> spam clean Pull Requests with bot comments?</summary>
+          <div class="faq-body">
+            <p>Never. Clean PRs receive zero comments. When documented contracts break, it posts or updates a single idempotent Sticky PR Comment plus inline <code>::error</code> annotations—and degrades cleanly to <code>$GITHUB_STEP_SUMMARY</code> if <code>GITHUB_TOKEN</code> is read-only.</p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>How can our AppSec team audit the Pro engine before approving CI use?</summary>
+          <div class="faq-body">
+            <p><code>@reporot/pro</code> ships as readable, unminified Source-Available JavaScript (<code>&lt;120KB</code>, zero runtime dependencies, zero <code>eval</code>, zero WASM). You can inspect every line directly and vendor the archive into private repos under <code>step-security/harden-runner@v2</code> (<code>egress-policy: block</code>).</p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Is there a per-seat monthly fee as our team grows?</summary>
+          <div class="faq-body">
+            <p>No. The Team Org license is a one-time payment covering 1 entire GitHub Organization with unlimited repositories and unlimited seats (<code>$0/seat/mo</code>) plus 12 months of updates and permanent offline validity (<code>hard_exp: null</code>).</p>
+          </div>
+        </details>
+      </section>
+
+      <div class="callout callout-ok guide-pro-cta">
+        <strong>One-time perpetual license (38% OFF Early Bird · Tax Included):</strong> Get <strong><code>$92</code> Team Org</strong> (reg. <code>$149</code>, unlimited seats &amp; repos) or <strong><code>$49</code> Indie</strong> (reg. <code>$79</code>) — no code needed, 14-day refund guarantee.
+        <div class="guide-cta-bar">
+          <a class="btn btn-primary btn-sm" href="/#pricing">View One-Time Pricing ($92 Team / $49 Indie)</a>
+          <a class="btn btn-secondary btn-sm" href="https://github.com/marketplace/actions/reporot-contract-harness-gate" target="_blank" rel="noopener noreferrer">GitHub Marketplace Action</a>
+        </div>
       </div>
     </div>
   </main>
@@ -90,7 +216,7 @@ npx reporot init-ci</code></pre>
     <div class="container footer-inner">
       <div class="footer-links">
         <a href="/">Home</a>
-        <a href="/guides/cursor-rules-md-vs-mdc/">Cursor .mdc Trap Guide</a>
+        <a href="/guides/cursor-rules-md-vs-mdc/">.md vs .mdc Guide</a>
         <a href="/guides/claude-code-5-minute-cache-cliff/">5m Cache Cliff Guide</a>
         <a href="/portal/">Portal</a>
         <a href="/terms/">Terms</a>
@@ -98,5 +224,33 @@ npx reporot init-ci</code></pre>
       <div class="watermark">npx reporot · reporot.com</div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var targetId = btn.getAttribute("data-copy-target");
+          var el = targetId ? document.getElementById(targetId) : null;
+          if (!el || !navigator.clipboard || !navigator.clipboard.writeText) return;
+          navigator.clipboard.writeText(el.textContent || "").then(function () {
+            var orig = btn.textContent;
+            btn.textContent = "Copied";
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        });
+      });
+      document.querySelectorAll("[data-copy-literal]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var text = btn.getAttribute("data-copy-literal") || "";
+          if (!text || !navigator.clipboard || !navigator.clipboard.writeText) return;
+          navigator.clipboard.writeText(text).then(function () {
+            var orig = btn.textContent;
+            btn.textContent = "Copied: " + text;
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

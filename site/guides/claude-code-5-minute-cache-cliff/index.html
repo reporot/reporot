@@ -2,25 +2,68 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Claude Code 5-Minute Ephemeral Cache Cliff &amp; Giant Tool Output Waste — RepoRot</title>
-  <meta name="description" content="Why Claude Code and Codex 5-hour and weekly quotas evaporate on older monorepos: JSONL math behind 5m ephemeral cache cliffs, counterfactual 1h TTL costs, and >12k tool_result replays.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claude Code 5-Minute Cache Cliff &amp; Token Waste Math — RepoRot</title>
+  <meta name="description" content="Why Claude Code and Codex 5h/weekly quotas burn 3x faster: 5-minute ephemeral cache cliff math, 1h TTL 2.0x write trap, &gt;12k tool replays, and offline audit.">
   <link rel="canonical" href="https://reporot.com/guides/claude-code-5-minute-cache-cliff/">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141a24' stroke='%2338d996' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2338d996' font-family='monospace' font-weight='700' font-size='14'%3ERR%3C/text%3E%3C/svg%3E">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://reporot.com/guides/claude-code-5-minute-cache-cliff/">
-  <meta property="og:title" content="The Claude Code 5-Minute Ephemeral Cache Cliff &amp; >12k Tool Output Replay Math">
-  <meta property="og:description" content="Stream your local ~/.claude and ~/.codex JSONL logs offline with npx reporot to measure exact preventable quota waste.">
+  <meta property="og:title" content="Claude Code 5-Minute Cache Cliff &amp; &gt;12k Tool Output Replay Math">
+  <meta property="og:description" content="Stream local ~/.claude and ~/.codex JSONL ledgers offline with npx reporot to measure 5m cache cliffs, 1h TTL trade-offs, and preventable quota burn.">
   <meta property="og:image" content="https://reporot.com/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "TechArticle",
-    "headline": "Claude Code 5-Minute Ephemeral Cache Cliff & Giant Tool Output Waste",
-    "url": "https://reporot.com/guides/claude-code-5-minute-cache-cliff/",
-    "author": { "@type": "Organization", "name": "RepoRot", "url": "https://reporot.com" },
-    "datePublished": "2026-12-21"
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "Claude Code 5-Minute Cache Cliff & Token Waste Math",
+        "description": "Empirical JSONL breakdown of why Claude Code and OpenAI Codex 5-hour and weekly quotas burn faster on mature monorepos: 5m ephemeral cache cliffs, 1h TTL 2.0x write trade-offs, and >12k-char tool output replays.",
+        "url": "https://reporot.com/guides/claude-code-5-minute-cache-cliff/",
+        "author": { "@type": "Organization", "name": "RepoRot", "url": "https://reporot.com" },
+        "datePublished": "2026-12-21",
+        "dateModified": "2027-01-01"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is the Claude Code 5-minute ephemeral cache cliff?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Prompt cache reads cost 0.1x base input price, while 5-minute ephemeral cache writes cost 1.25x (a 12.5x jump). Whenever a coding session or subagent pauses longer than 5 minutes—for builds, reviews, or tests—the cached prompt prefix expires and must be rewritten cold."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Should I switch all Claude Code subagents to 1-hour cache TTL?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. 1-hour cache writes cost 2.0x base input instead of 1.25x. One-shot explore or search subagents that finish in under 5 minutes actually lose money on 1h TTL. It only nets positive when sessions repeatedly pause between 5 and 60 minutes and resume."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why do large git diff or test outputs burn so much quota?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Any unpaginated tool_result over 12,000 characters remains in message history and is re-billed on every subsequent tool turn until /compact executes—often accounting for over 60% of preventable compute burn."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I audit my local ~/.claude and ~/.codex token waste privately?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Run npx reporot inside any Git repository. It is a zero-dependency MIT CLI that streams local ~/.claude, ~/.codex, Cline, and Roo Code ledgers offline in O(1) memory with zero network calls or telemetry."
+            }
+          }
+        ]
+      }
+    ]
   }
   </script>
   <link rel="stylesheet" href="../../styles.css">
@@ -34,7 +77,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="/">Home</a>
-        <a href="/#tiers">Pricing</a>
+        <a href="/#pricing">Pricing</a>
         <a href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a class="nav-cta" href="/portal/">License Portal</a>
       </nav>
@@ -44,43 +87,126 @@
   <main class="prose">
     <div class="container container-narrow">
       <span class="badge badge-accent">Quota Forensics Guide · Rules S-01, S-02 &amp; S-05</span>
-      <h1>Why Claude Code &amp; Codex Quotas Burn 3x Faster on Older Repos</h1>
-      <div class="meta-line">Updated December 21, 2026 · Empirical JSONL Ledger Breakdown (<code>~/.claude</code> &amp; <code>~/.codex</code>)</div>
+      <h1>Claude Code 5-Minute Cache Cliff &amp; Token Waste Math</h1>
+      <div class="meta-line">Updated January 1, 2027 · Empirical JSONL Ledger Breakdown (<code>~/.claude</code> &amp; <code>~/.codex</code>)</div>
 
-      <p>
-        Both Claude Code (<code>~/.claude/projects/**/*.jsonl</code>) and OpenAI Codex CLI (<code>~/.codex/{sessions,archived_sessions}/*.jsonl{.zst}</code>) record exact per-turn token and cache ledgers on disk. Streaming 2.1 GB (2,561 files) of real workstation logs reveals three mechanical drivers behind rapid 5-hour and weekly limit exhaustion:
-      </p>
+      <section class="guide-tldr" aria-label="Quick answer">
+        <div class="guide-tldr-label">Quick Answer — Why older repos burn 5h &amp; weekly quotas 3x faster</div>
+        <p>
+          Streaming <strong>2.1 GB (2,561 files)</strong> of real local <code>~/.claude/projects/**/*.jsonl</code> and <code>~/.codex</code> ledgers shows three mechanical waste drivers: uncompacted <strong><code>&gt;12,000</code>-char tool output replays (<code>S-05</code>)</strong> re-billed across 20–40 turns, <strong>5-minute ephemeral cache cliffs (<code>S-01</code>)</strong> forcing <code>12.5x</code> cold prefix rewrites, and mid-session <strong><code>CLAUDE.md</code> edits / stale rule retry loops (<code>S-02</code> &amp; <code>S-06</code>)</strong>.
+        </p>
+        <div class="guide-cta-bar">
+          <button class="btn btn-primary btn-sm" type="button" data-copy-literal="npx reporot scan --since 30d">Copy: npx reporot scan --since 30d ($0 MIT)</button>
+          <a class="btn btn-secondary btn-sm" href="#measure-offline">All CLI flags</a>
+          <a class="btn btn-secondary btn-sm" href="/#pricing">PR Contract Gate ($92/$49)</a>
+        </div>
+      </section>
+
+      <h2>Prompt Cache Pricing Math: 5m vs. 1h TTL vs. Cold Rewrite</h2>
+      <div tabindex="0" role="region" aria-labelledby="cache-math-caption" class="table-wrap">
+        <table class="table-stackable">
+          <caption id="cache-math-caption">Prompt cache cost multipliers and break-even conditions across Claude Code sessions and subagents</caption>
+          <thead>
+            <tr>
+              <th scope="col">Cache Event</th>
+              <th scope="col">Cost vs. Base Input</th>
+              <th scope="col">Net Impact &amp; When to Use</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Warm Cache Read</th>
+              <td data-label="Cost"><span class="t-green"><code>0.1x</code></span> (90% discount)</td>
+              <td data-label="Impact">Best case — stays warm while turns stay &lt;5m apart and prefix stays unchanged</td>
+            </tr>
+            <tr>
+              <th scope="row">5-Minute Ephemeral Write</th>
+              <td data-label="Cost"><span class="t-amber"><code>1.25x</code></span> (12.5x a read)</td>
+              <td data-label="Impact">Default for main sessions &amp; subagents; expires if you pause &gt;5m to review or build</td>
+            </tr>
+            <tr>
+              <th scope="row">1-Hour Extended TTL Write</th>
+              <td data-label="Cost"><span class="t-red"><code>2.0x</code></span> (+0.75x upfront)</td>
+              <td data-label="Impact"><strong>Loses money on &lt;5m one-shot subagents</strong>; only saves net quota when sessions pause 5–60m and resume</td>
+            </tr>
+            <tr>
+              <th scope="row">Mid-Session Prefix Bust (<code>S-02</code>)</th>
+              <td data-label="Cost"><span class="t-red"><code>1.25x</code> / <code>2.0x</code></span> forced</td>
+              <td data-label="Impact">Editing <code>CLAUDE.md</code> or changing MCP tools mid-session invalidates the entire prefix immediately</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
       <h2>1. Uncompacted <code>&gt;12,000</code>-Char Tool Output Replays (<code>S-05</code>)</h2>
       <p>
-        When an agent runs an unpaginated <code>git diff</code>, test dump, or large file read, the raw <code>tool_result</code> enters message history. Until <code>/compact</code> runs, <strong>every subsequent tool call re-bills that payload</strong> across 20–40 turns—often accounting for over 60% of preventable compute burn.
+        When an agent runs an unpaginated <code>git diff</code>, full test dump, or giant file read, the raw <code>tool_result</code> enters message history. Until <code>/compact</code> runs, <strong>every subsequent tool call re-bills that payload</strong> across 20–40 turns—often accounting for over 60% of preventable compute burn. Run <code>/compact</code> immediately after large dumps and instruct agents in <code>CLAUDE.md</code> to prefer <code>git diff --stat</code> and fail-only test reporters.
       </p>
 
       <h2>2. The 5-Minute Ephemeral Cache Cliff &amp; Counterfactual 1h Math (<code>S-01</code>)</h2>
       <p>
-        Prompt cache reads cost <code>0.1x</code> base input price, while 5-minute ephemeral cache writes cost <code>1.25x</code> (a <strong>12.5x</strong> jump on a cold rewrite). Pausing 6 minutes to review a diff or run local builds—especially in subagents that default to 5m TTL—invalidates the cached prefix.
-      </p>
-      <p>
-        However, blindly forcing 1-hour cache TTL everywhere is a trap: <strong>1h cache writes cost <code>2.0x</code></strong>. One-shot subagents that finish in under 5 minutes actually <em>lose</em> money on 1h TTL. You only save net quota when a session repeatedly crosses 5–60 minute idle gaps.
+        Pausing 6 minutes to inspect a diff or wait on a compile—especially in subagents that default to 5m TTL—invalidates your cached prefix and triggers a cold <code>1.25x</code> rewrite. However, blindly forcing 1-hour cache TTL everywhere is a trap: <strong>1h writes cost <code>2.0x</code></strong>. RepoRot computes counterfactual net savings across your actual pause gaps so you only enable 1h TTL where it genuinely saves quota.
       </p>
 
       <h2>3. Mid-Session <code>CLAUDE.md</code> Edits &amp; Stale Rule Retries (<code>S-02</code> &amp; <code>S-06</code>)</h2>
       <p>
-        Editing resident instruction files (<code>CLAUDE.md</code> / <code>AGENTS.md</code>) or mutating MCP tool lists mid-session busts the prompt prefix immediately. Meanwhile, dead scripts and moved file paths left in repo docs force agents into 3–5 failed <code>is_error: true</code> recovery turns per session.
+        Editing resident instruction files (<code>CLAUDE.md</code> / <code>AGENTS.md</code>) or mutating MCP tool lists mid-session busts the prompt prefix immediately. Meanwhile, dead scripts and moved file paths left in repo docs force agents into 3–5 failed <code>is_error: true</code> recovery turns per session with a full context prefix attached.
       </p>
 
-      <h2>Measure Your Own Local Logs in 10 Seconds (MIT · 0 Network Calls)</h2>
-      <pre><code># Stream ~/.claude and ~/.codex logs for the current repo (auto-merges git worktrees)
+      <h2 id="measure-offline">Measure Your Own Local Logs in 10 Seconds (MIT · 0 Network Calls)</h2>
+      <div class="code-box">
+        <div class="code-box-head">
+          <span>Stream Local ~/.claude, ~/.codex, Cline &amp; Roo Ledgers Offline</span>
+          <button class="btn btn-sm" type="button" data-copy-target="snippet-scan">Copy</button>
+        </div>
+        <pre role="region" aria-label="RepoRot CLI commands to measure local cache and token waste" tabindex="0"><code id="snippet-scan"># Full local forensics + stale docs audit + dollar-ranked Recovery Playbook
 npx reporot
 
-# Compare 5h block vs weekly quota perspective (e.g. Claude Max 20x / Ultra)
+# Compare 5h block vs weekly quota perspective (auto-merges git worktrees)
 npx reporot scan --since 30d --plan max20x
 
 # Export a SHA-256 redacted SVG summary card
 npx reporot card --redact strict</code></pre>
+      </div>
 
-      <div class="callout callout-ok" style="margin-top: 1.5rem;">
-        <strong>Zero dependencies, zero telemetry:</strong> <a href="https://github.com/reporot/reporot"><code>reporot</code></a> uses only Node.js built-ins (<code>node:fs</code> and <code>node:zlib</code> zstd streaming on Node &gt;= 22.15). No session text or code ever leaves your machine.
+      <section class="faq-accordion" aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Frequently Asked Questions: Cache Cliffs &amp; Quota Audits</h2>
+
+        <details class="faq-item" open>
+          <summary>Why do 5-hour limits drain faster on mature monorepos than greenfield repos?</summary>
+          <div class="faq-body">
+            <p>Mature repos combine larger resident rulebooks (<code>CLAUDE.md</code>, <code>AGENTS.md</code>, <code>alwaysApply: true</code> Cursor rules), longer test/diff outputs that get replayed across turns, and post-refactor doc drift that triggers repeated failed tool retries.</p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>When does switching subagents to 1-hour cache TTL actually lose money?</summary>
+          <div class="faq-body">
+            <p>Whenever a subagent finishes in under 5 minutes and exits (such as a one-shot explore or search task). Paying <code>2.0x</code> upfront instead of <code>1.25x</code> adds <code>+0.75x</code> base input cost with zero extra cache hits to offset it.</p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>Does <code>npx reporot</code> upload my Claude or Codex session logs?</summary>
+          <div class="faq-body">
+            <p>Never. <code>reporot</code> is MIT-licensed with <code>"dependencies": {}</code> and zero network imports—it streams local files via Node.js built-ins (<code>node:fs</code> and <code>node:zlib</code> zstd streaming on Node &gt;= 22.15) and automatically masks <code>$HOME</code> paths and secret patterns in reports.</p>
+          </div>
+        </details>
+
+        <details class="faq-item">
+          <summary>How do I prevent stale docs from re-introducing <code>is_error</code> retry loops on future PRs?</summary>
+          <div class="faq-body">
+            <p>Run <code>npx reporot fix . --apply</code> locally to clean existing rot, then add <a href="https://github.com/marketplace/actions/reporot-contract-harness-gate" target="_blank" rel="noopener noreferrer"><code>reporot/reporot-action@v1</code></a> with <a href="/#pricing"><code>@reporot/pro</code></a> to block breaking signature, env var, CLI flag, and schema drift in <code>&lt;80ms</code> on every Pull Request.</p>
+          </div>
+        </details>
+      </section>
+
+      <div class="callout callout-ok guide-pro-cta">
+        <strong>Clean local waste today ($0 MIT) &rarr; lock team contracts in CI:</strong> Pair the free local CLI with <a href="/#pricing"><code>@reporot/pro</code></a> (Source-Available unminified JS, 0 LLM egress, <strong>38% OFF Early Bird: <code>$92</code> Team Org unlimited seats / <code>$49</code> Indie one-time, tax included</strong>).
+        <div class="guide-cta-bar">
+          <a class="btn btn-primary btn-sm" href="/#pricing">View One-Time Pricing ($92 Team / $49 Indie)</a>
+          <a class="btn btn-secondary btn-sm" href="https://github.com/reporot/reporot" target="_blank" rel="noopener noreferrer">MIT CLI on GitHub</a>
+        </div>
       </div>
     </div>
   </main>
@@ -89,7 +215,7 @@ npx reporot card --redact strict</code></pre>
     <div class="container footer-inner">
       <div class="footer-links">
         <a href="/">Home</a>
-        <a href="/guides/cursor-rules-md-vs-mdc/">Cursor .mdc Trap Guide</a>
+        <a href="/guides/cursor-rules-md-vs-mdc/">.md vs .mdc Guide</a>
         <a href="/guides/prevent-stale-claude-md-agents-md/">PR Contract Drift Guide</a>
         <a href="/portal/">Portal</a>
         <a href="/terms/">Terms</a>
@@ -97,5 +223,33 @@ npx reporot card --redact strict</code></pre>
       <div class="watermark">npx reporot · reporot.com</div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var targetId = btn.getAttribute("data-copy-target");
+          var el = targetId ? document.getElementById(targetId) : null;
+          if (!el || !navigator.clipboard || !navigator.clipboard.writeText) return;
+          navigator.clipboard.writeText(el.textContent || "").then(function () {
+            var orig = btn.textContent;
+            btn.textContent = "Copied";
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        });
+      });
+      document.querySelectorAll("[data-copy-literal]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var text = btn.getAttribute("data-copy-literal") || "";
+          if (!text || !navigator.clipboard || !navigator.clipboard.writeText) return;
+          navigator.clipboard.writeText(text).then(function () {
+            var orig = btn.textContent;
+            btn.textContent = "Copied: " + text;
+            setTimeout(function () { btn.textContent = orig; }, 1600);
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
